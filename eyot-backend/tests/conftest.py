@@ -9,8 +9,8 @@ Alembic-managed development schema) is never touched by the test suite.
 
 import os
 import subprocess
+import sys
 import tempfile
-import uuid
 
 import asyncpg
 import pytest
@@ -19,8 +19,11 @@ from _pytest.monkeypatch import MonkeyPatch
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.testclient import TestClient
 
-_ADMIN_DSN = "postgresql://postgres:postgres@127.0.0.1:5432/postgres"
-_TEMPLATE_DB = "eyot_test_template"
+from app.core.test_database import TestDatabaseRegistry
+
+_ADMIN_DSN = os.environ.get("EYOT_TEST_ADMIN_DSN")
+_REGISTRY = TestDatabaseRegistry(_ADMIN_DSN) if _ADMIN_DSN else None
+_TEMPLATE_DB = _REGISTRY.mint(template=True) if _REGISTRY else None
 _BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _PROXY_ENV_VARS = (
     "HTTP_PROXY",
@@ -51,7 +54,9 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def _url(db: str) -> str:
-    return f"postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/{db}"
+    if _REGISTRY is None:
+        raise RuntimeError("Set EYOT_TEST_ADMIN_DSN; use scripts/test-backend-orbstack.sh")
+    return _REGISTRY.url(db)
 
 
 def _run_alembic_upgrade(db: str) -> None:
@@ -62,7 +67,7 @@ def _run_alembic_upgrade(db: str) -> None:
         **_ORIGINAL_PROXY_ENV,
     }
     subprocess.run(
-        ["uv", "run", "alembic", "upgrade", "head"],
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=_BACKEND_DIR,
         env=env,
         check=True,
@@ -79,11 +84,33 @@ async def _exec_admin(sql: str) -> None:
         await conn.close()
 
 
+async def _create_database(name: str, *, template: str | None = None) -> None:
+    if _REGISTRY is None:
+        raise RuntimeError("Set EYOT_TEST_ADMIN_DSN; use scripts/test-backend-orbstack.sh")
+    if template is not None:
+        _REGISTRY.require_owned(template)
+    # Validate before interpolating an identifier; only register after creation.
+    _REGISTRY.validate_name(name)
+    suffix = f' TEMPLATE "{template}"' if template else ""
+    await _exec_admin(f'CREATE DATABASE "{name}"{suffix}')
+    _REGISTRY.register(name)
+
+
+async def _drop_database(name: str) -> None:
+    if _REGISTRY is None:
+        raise RuntimeError("Test database registry not configured")
+    _REGISTRY.require_owned(name)
+    if os.environ.get("EYOT_TEST_ALLOW_DROP") == "1":
+        await _exec_admin(f'DROP DATABASE "{name}" WITH (FORCE)')
+        _REGISTRY.owned.remove(name)
+
+
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def _template_db():
     """Build the migrated schema template once per test session."""
-    await _exec_admin(f'DROP DATABASE IF EXISTS {_TEMPLATE_DB} WITH (FORCE)')
-    await _exec_admin(f'CREATE DATABASE {_TEMPLATE_DB}')
+    if _TEMPLATE_DB is None:
+        pytest.fail("Set EYOT_TEST_ADMIN_DSN; use scripts/test-backend-orbstack.sh")
+    await _create_database(_TEMPLATE_DB)
     # Keep test HTTP clients proxy-free, but let uv retain the host proxy if it
     # needs to resolve dependencies while launching Alembic.
     _run_alembic_upgrade(_TEMPLATE_DB)
@@ -98,17 +125,21 @@ async def _template_db():
 
         await ensure_system_seeds(s)
     await engine.dispose()
-    yield _TEMPLATE_DB
-    await _exec_admin(f'DROP DATABASE IF EXISTS {_TEMPLATE_DB} WITH (FORCE)')
+    try:
+        yield _TEMPLATE_DB
+    finally:
+        await _drop_database(_TEMPLATE_DB)
 
 
 @pytest_asyncio.fixture
 async def db_url(_template_db):
     """A private database cloned from the migrated template, per test."""
-    name = f"eyot_test_{uuid.uuid4().hex[:12]}"
-    await _exec_admin(f'CREATE DATABASE {name} TEMPLATE {_template_db}')
-    yield _url(name)
-    await _exec_admin(f'DROP DATABASE IF EXISTS {name} WITH (FORCE)')
+    name = _REGISTRY.mint()
+    await _create_database(name, template=_template_db)
+    try:
+        yield _url(name)
+    finally:
+        await _drop_database(name)
 
 
 @pytest_asyncio.fixture

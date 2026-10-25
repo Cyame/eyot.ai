@@ -1,0 +1,59 @@
+# 0.5.5.dev1 边界固化执行契约
+
+状态：实施中。用户于 2026-10-25 批准执行；审计基线为 `50b0ac1`。
+
+## 批次与完成条件
+
+| 批次 | 内容 | 状态 |
+|---|---|---|
+| A | 独立 orbstack PostgreSQL、会话数据库登记与回收、授权矩阵 | 实施中 |
+| B | 用户 API 大陆准入、资源祖先、原子授权、列表与流过滤 | 待实施 |
+| C | 内部 API 与 Tunnel 的逐实例身份、撤销和凭据保护 | 待实施 |
+| D | 粮仓文件组件校验、目录句柄与符号链接防护 | 待实施 |
+| E | 大陆级 Provider 默认绑定、有效配置、标准代理与真实 pi | 待实施 |
+| F | 全量回归、迁移、部署、双大陆与实例验证 | 待实施 |
+
+本 proposal 关闭审计 G01–G04。任务注入、记忆回流、双写补偿、历史孤儿清理保留在原审计条目。
+
+## 授权矩阵
+
+所有租户入口先认证，再从最深资源解析真实祖先，验证大陆准入，然后检查操作原子。大陆准入要求有效 OrganizationContract 和至少一个有效 UserGene；NamespaceContract 不能单独授予大陆准入。平台超管可跨大陆运维，但不能绕过 system 目录只读或资源祖先一致性。
+
+| 操作 | 原子 / 门禁 |
+|---|---|
+| 大陆元数据、区域与 Entity 目录、可见 scoped 目录读取 | 有效大陆准入；system 预置目录只读可见 |
+| 大陆配置、Provider、代理、始祖默认配置 | can_manage_organization |
+| 大陆成员和大陆合同授权 | can_manage_org_members |
+| 区域、Entity、人工 Memory 追加 | can_manage_namespace |
+| 生境创建、修改、删除，成员增删 | can_manage_workspace |
+| 生境内容、Memory、转录、文件、运行状态读取 | can_view_workspace |
+| 文件、拓扑与 Passage 编辑 | can_edit_workspace |
+| 消息、Composer 运行、实例与 Harness 控制 | can_operate_workspace |
+| Knowledge / AiGene / Capability / 会议 / clone | 各自既有专用原子，同时验证全部关联对象的归属 |
+| 全局 UserGene 目录写入 | 平台超管；builtin slug / effect_scope 不可通过业务 API 修改 |
+
+权限不包含其他原子；Org 与 Namespace 授权为并集。Membership 只表达在场，不改变合同。Namespace 授权不能提升为 Org 授权。新增对象的外键、目标用户、定时 payload 和 junction 必须验证归属。
+
+列表在 SQL 中先授权、后分页和计数。X-Organization-Id 必须与资源一致；旧 org_id 参数不能覆盖它。401 表示未认证，403 表示无准入 / 无原子 / 归属冲突，404 用于边界检查后不存在的资源，422 表示非法输入；没有明确大陆上下文为 400。
+
+Events 新增服务端解析的归属列和查询索引；历史事件不改写，可解析的按祖先过滤，不可解析的仅超管可见。流在每次事件或心跳前重新检查权限，撤权后停止发送。
+
+## 实例、文件与模型契约
+
+- 内部 API 使用 X-Eyot-Instance-Id 和 Bearer proxy_token，推导实例的大陆和生境；不接受共享 EYOT_API_TOKEN。poll / ACK / Hub / actor 均限制到认证实例；批量 ACK 混入其他实例时整批失败。
+- 删除或换代撤销旧身份和 Tunnel；凭据只交付 K8s Secret，不出现在用户 API、日志、快照或事件中。
+- 文件 name 为非空单组件，拒绝绝对路径、分隔符、点目录和 NUL；逻辑 parent_path 保留 /docs 表示。所有文件入口共用目录句柄操作，逐级禁止符号链接；移动同时检查源与目标。
+- 始祖 Provider 默认绑定使用 organization_id + base_class_id 活跃唯一索引。旧绑定归属其 Provider 的大陆，不复制给其他大陆。
+- 选择顺序：本大陆始祖绑定、System Hub 默认、小脑默认、最早创建的启用 Provider（同时间按 ID）。只有未配置才进入下一层；已配置但禁用、删除、归属错误、凭据或模型无效时明确失败。
+- 标准 http_proxy / https_proxy / all_proxy / no_proxy，保留 use_proxy；HTTP/HTTPS URL 支持认证，SOCKS 返回 422。旧单地址映射 HTTP/HTTPS，新旧输入冲突返回 422。
+- 后台和真实 pi 使用同一有效配置，关闭进程环境代理继承；内部 Backend/Tunnel 直连，代理失败不退回直连。后台新请求立即更新；已有实例重启后生效。
+- Key、密码和 URL 中认证信息只写；未提交保留，代理显式 null 清空。环境引用只接受平台按大陆登记的引用，租户不得任意读取进程环境变量。
+- pi 固定 0.83.0；自定义 Provider 转为原生配置，并使用真实 RPC 与受控上游验证。
+
+## 验证与发布
+
+测试 PostgreSQL 独占 eyot-boundary-test-055 namespace。EYOT_TEST_ADMIN_DSN 必须显式指定 postgres 管理库；模板和克隆数据库均带随机会话 ID，只回收本次成功创建且登记的名称。用户已授权本轮该环境的会话库回收，使用 EYOT_TEST_ALLOW_DROP=1。
+
+逐批运行权限负例、正常 API 与 Portal 回归；最终运行后端全量测试 / lint、Portal 类型 / lint / 测试 / 构建、Host 测试 / 构建及真实 pi 的 Provider / 代理测试。不得禁用测试或以模拟执行宣称 Agent 业务通过。
+
+每个独立改动在分支提交并合并本地 main，不 push。运行时改动必须构建镜像、执行 scripts/deploy-to-orbstack.sh、验证 Ready 与现场行为。只使用 orbstack，保留 eyot namespace、业务数据和历史孤儿。版本维持 0.5.5.dev1，关闭需所有 G01–G04 标准具备证据。

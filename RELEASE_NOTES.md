@@ -10,6 +10,12 @@ for the version they will become. The first tagged release is **1.0**.
 
 ## Unreleased — targeting 1.0
 
+### 2026-10-25 — 0.5.5.dev1（边界固化，实施中）
+
+- 打开独立边界固化 proposal，范围为用户 API、Agent 身份、粮仓路径、Provider 归属及标准代理。
+- 测试数据库改为显式连接和随机会话登记；新增独立 orbstack PostgreSQL 测试入口。
+- 各批次的运行时行为与验收结果将在交付时更新；尚未关闭 G01–G04。
+
 ### 2026-09-05 — 0.5.4.dev1（依赖心跳与部署流故障可见性）
 
 - 新增 `GET /api/v1/system/dependencies`：可注册的依赖检查原语（首版 database + kubernetes），JWT-only 鉴权，pg 挂时端点仍能 200 报告。

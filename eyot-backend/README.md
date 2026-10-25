@@ -43,9 +43,20 @@ docker compose -f docker-compose.dev.yml down -v   # stop and remove data
 ## Tests
 
 ```bash
-uv run pytest          # full suite (uses eyot_test)
+bash ../scripts/test-backend-orbstack.sh --allow-owned-db-drop  # isolated cluster DB
 uv run ruff check .    # lint
 ```
+
+Database tests require an explicit `EYOT_TEST_ADMIN_DSN` addressing the
+`postgres` administrative database. The script above provisions PostgreSQL in
+the **separate** `eyot-boundary-test-055` namespace on orbstack and forwards a
+random localhost port. It never connects to the application database.
+
+Each pytest session generates its own `eyot_test_<session>_template` and
+per-test clones. Only successfully created, session-registered names may be
+dropped. `--allow-owned-db-drop` explicitly enables that cleanup; omit it to
+retain the test databases. The namespace and PostgreSQL pod stay running.
+Use the cleanup option only after approval under the repository operations rules.
 
 ## Migrations
 
