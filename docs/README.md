@@ -15,6 +15,7 @@
 | API 约定 | [`api-architecture.md`](api-architecture.md) |
 | 日志 / 事件 / 队列 | [`observability.md`](observability.md) |
 | **功能 Stub 与未闭环清单** | [`functional-stubs.md`](functional-stubs.md) |
+| **设计 SPEC 与实现缺口审计 2026-10-24** | [`audits/2026-10-24-design-spec-implementation.md`](audits/2026-10-24-design-spec-implementation.md) |
 | v4 功能收口索引（已完成） | [`prd-v4.md`](prd-v4.md) |
 | 归档 | [`archive/README.md`](archive/README.md) |
 

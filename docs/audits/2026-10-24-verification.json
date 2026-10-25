@@ -1,0 +1,106 @@
+{
+  "audit_date": "2026-10-24",
+  "source_commit": "852be65",
+  "product_version": "0.5.4.dev1",
+  "inventory": {
+    "orm_table_classes": 41,
+    "decorated_http_and_websocket_handlers": 213,
+    "backend_app_python_files": 187,
+    "backend_test_python_files": 116,
+    "portal_src_ts_tsx_files_including_tests": 181
+  },
+  "cluster": {
+    "context": "orbstack",
+    "control_namespace": "eyot",
+    "access": "read_only",
+    "control_plane_pods_ready": 3,
+    "database": "eyot_dev",
+    "alembic_head": "5f5406b9dcf8",
+    "public_tables_including_alembic_version": 42,
+    "backend_source_hash_comparison": {
+      "local_files": 187,
+      "live_files": 187,
+      "different_files": 0
+    },
+    "schema_comparison": {
+      "mode": "SET TRANSACTION READ ONLY; Alembic compare_metadata",
+      "differences": 0,
+      "limitation": "SQLAlchemy warned about the organizations/organization_providers foreign-key cycle"
+    },
+    "instance_records": {
+      "total": 2,
+      "not_soft_deleted": 2,
+      "creating": 1,
+      "failed": 1,
+      "running": 0
+    },
+    "active_loop_states": 0,
+    "memory_rows": 0,
+    "active_inject_rows": 0,
+    "running_instance_pods_without_matching_current_database_id_prefix": 5,
+    "namespace_counts": {
+      "eyot_inst_prefix": 59,
+      "cocoa_inst_prefix": 466
+    }
+  },
+  "checks": {
+    "backend_ruff": "passed",
+    "backend_targeted_no_database_pytest": {
+      "passed": 35,
+      "full_database_suite_run": false
+    },
+    "portal_type_check": "passed",
+    "portal_vitest": {
+      "files_passed": 46,
+      "tests_passed": 304
+    },
+    "portal_lint": {
+      "status": "failed",
+      "finding": "formatting at src/e2e/dev1-flows.test.tsx:93"
+    },
+    "portal_build": {
+      "status": "passed",
+      "main_js_kb": 1341.21,
+      "main_js_gzip_kb": 420.96,
+      "warnings": "large chunk and ineffective dynamic imports"
+    },
+    "host_tests": {
+      "passed": 11
+    },
+    "host_build": "passed",
+    "node_version_for_frontend_and_host": "24.18.0"
+  },
+  "synthetic_probes": {
+    "real_database_writes": false,
+    "real_pi_execution": false,
+    "workspace_update_without_target_grants": "accepted by route function",
+    "namespace_update_without_target_grants": "accepted by route function",
+    "foreign_ai_gene_detail_without_target_grants": "returned by route function",
+    "fornix_absolute_name": {
+      "schema_accepted": true,
+      "outside_workspace_root": true,
+      "performed_file_write": false
+    },
+    "gene_pack_serialization": {
+      "output_keys": ["description", "name", "type"],
+      "preserves_config_template": false,
+      "preserves_required_knowledge": false
+    },
+    "sse_late_subscriber": {
+      "produced_text": "A",
+      "received_text": "AA"
+    },
+    "host_concurrent_turns": {
+      "submitted": ["turn-a", "turn-b"],
+      "first_response_attributed_to": "turn-b"
+    }
+  },
+  "not_performed": [
+    "full backend database suite",
+    "new live business task",
+    "browser acceptance",
+    "database mutations or migration",
+    "Kubernetes mutations or cleanup",
+    "deployment"
+  ]
+}
