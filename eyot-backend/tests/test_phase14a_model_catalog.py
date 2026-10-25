@@ -80,7 +80,7 @@ async def test_fetch_from_models_dev_mocked() -> None:
         await catalog._refresh_task
         models = await catalog.list_models()
 
-    mock_cls.assert_called_once_with(timeout=10.0)
+    mock_cls.assert_called_once_with(timeout=10.0, trust_env=False)
     mock_client.get.assert_awaited_once()
     assert catalog.source == "live"
     assert catalog.degraded is False
