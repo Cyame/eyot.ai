@@ -137,5 +137,7 @@ def shared_host_path(workspace_id: str, root: str = "/var/eyot/workspaces") -> s
     backend threads ``settings.FORNIX_ROOT`` here so the test suite can point
     it at a tmp dir. Pure function — no settings import.
     """
-    _validate_no_traversal(workspace_id)
+    from app.core.fornix_paths import validate_component
+
+    validate_component(workspace_id)
     return f"{root.rstrip('/')}/{workspace_id}/shared"

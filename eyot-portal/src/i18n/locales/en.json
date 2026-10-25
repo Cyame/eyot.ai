@@ -1072,6 +1072,9 @@
     },
     "instance": {
       "env_reserved": "Runtime environment is managed by the platform"
+    },
+    "fornix": {
+      "path_invalid": "File path is unsafe"
     }
   },
   "onboarding": {

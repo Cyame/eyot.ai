@@ -23,7 +23,6 @@ Endpoints (15d+ canonical path /central-hubs/...):
 
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import datetime
 
@@ -32,7 +31,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
 from app.core.brainstem_runner import compute_next_run_at
-from app.core.errors import ConflictError, InternalError, NotFoundError
+from app.core.errors import ConflictError, InternalError, NotFoundError, ValidationError
 from app.core.event_types import (
     FORNIX_FILE_ARCHIVED,
     FORNIX_FILE_CREATED,
@@ -43,6 +42,7 @@ from app.core.event_types import (
     SCHEDULE_CREATED,
 )
 from app.core.events import emit
+from app.core.fornix_paths import normalize_parent, split_file_path, validate_component
 from app.core.openapi import add_error_responses
 from app.core.pagination import OffsetPage, paginate_offset
 from app.core.permissions import require_workspace_permission
@@ -89,15 +89,10 @@ def _own_path(file: FornixFile) -> str:
 
 
 def _split_parent_path(parent_path: str | None) -> tuple[str | None, str]:
-    if not parent_path:
+    parent_path = normalize_parent(parent_path)
+    if parent_path is None:
         return None, ""
-    clean = parent_path.strip("/")
-    if not clean:
-        return None, ""
-    dirname = os.path.dirname(clean)
-    basename = os.path.basename(clean)
-    dirname_str: str | None = "/" + dirname if dirname else None
-    return dirname_str, basename
+    return split_file_path(parent_path.lstrip("/"))
 
 
 # ---------------------------------------------------------------------------
@@ -176,6 +171,8 @@ async def _raise_sync_failed(
     mount must fail the whole operation loudly.
     """
     await db.rollback()
+    if fornix_sync.is_path_error(exc):
+        raise ValidationError("fornix.path_invalid", "errors.fornix.path_invalid", "Unsafe file path") from exc
     await emit(
         FORNIX_SYNC_FAILED,
         actor_type="system",
@@ -763,7 +760,10 @@ async def restore_vault_entry(
     source_file = None
     if entry.source_ref:
         source_result = await db.execute(
-            select(FornixFile).where(FornixFile.id == entry.source_ref)
+            select(FornixFile).where(
+                FornixFile.id == entry.source_ref,
+                FornixFile.workspace_id == workspace_id,
+            )  # Deliberately includes the archived, soft-deleted source for restore.
         )
         source_file = source_result.scalar_one_or_none()
 
@@ -773,6 +773,12 @@ async def restore_vault_entry(
     else:
         target_name = restored_name or entry.archived_key or "restored.txt"
         target_parent = restored_parent
+
+    try:
+        validate_component(target_name)
+        target_parent = normalize_parent(target_parent)
+    except ValueError as exc:
+        raise ValidationError("fornix.path_invalid", "errors.fornix.path_invalid", "Unsafe file path") from exc
 
     conflict_stmt = select(FornixFile).where(
         FornixFile.workspace_id == workspace_id,

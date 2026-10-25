@@ -11,6 +11,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from app.core.fornix_paths import normalize_parent, validate_component
+
 
 class FornixFileCreate(BaseModel):
     """Create a file or directory inside the 穹窿 (fornix) brain of a CentralHub."""
@@ -27,10 +29,12 @@ class FornixFileCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def name_max_length(cls, v: str) -> str:
-        if len(v) > 255:
-            msg = f"name must be at most 255 characters, got {len(v)}"
-            raise ValueError(msg)
-        return v
+        return validate_component(v)
+
+    @field_validator("parent_path")
+    @classmethod
+    def canonical_parent(cls, value):
+        return normalize_parent(value)
 
 
 class FornixFileUpdate(BaseModel):
@@ -38,6 +42,16 @@ class FornixFileUpdate(BaseModel):
 
     name: str | None = None
     parent_path: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value):
+        return validate_component(value)
+
+    @field_validator("parent_path")
+    @classmethod
+    def canonical_parent(cls, value):
+        return normalize_parent(value)
 
 
 class FornixFileOut(BaseModel):

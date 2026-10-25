@@ -1,88 +1,151 @@
-"""Fornix dual-write sync helper (v4.5, H3 mount-mirror semantics).
+"""Fornix mirror I/O anchored to directory descriptors, never symlink targets.
 
-DB ``FornixFile`` is the Portal/API truth source; the Host
-``<FORNIX_ROOT>/<workspace_id>/shared/`` tree is a *mount mirror* that
-instance pods read through their hostPath. Every API write path is a
-dual-write: update the DB and mirror the file onto disk.
-
-This module only performs disk operations and raises on failure. It never
-touches the DB or the event bus — the API layer owns the session, so on an
-exception it must roll back the DB change, emit ``fornix.sync_failed``, and
-surface a 5xx (never a silent DB-only or file-only write).
+The configured root is platform-owned. Workspace paths and leaves are opened
+relative to existing descriptors with O_NOFOLLOW. Atomic file replacement
+also prevents a final-component swap from truncating an outside inode.
 """
-
 from __future__ import annotations
 
+import errno
 import os
-import shutil
+import stat
+from contextlib import contextmanager
+from pathlib import Path
+from secrets import token_hex
 
 from app.core.config import settings
-from app.core.dirs import _validate_no_traversal, shared_host_path
+from app.core.fornix_paths import normalize_parent, validate_component
+
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def is_path_error(exc: Exception) -> bool:
+    return isinstance(exc, ValueError) or (
+        isinstance(exc, OSError) and exc.errno in {errno.ELOOP, errno.ENOTDIR}
+    )
 
 
 def mirror_root(workspace_id: str) -> str:
-    """Absolute shared-mount root for a workspace."""
-    return shared_host_path(workspace_id, root=settings.FORNIX_ROOT)
+    validate_component(workspace_id)
+    return str(Path(settings.FORNIX_ROOT) / workspace_id / "shared")
 
 
 def mirror_abs_path(workspace_id: str, parent_path: str | None, name: str) -> str:
-    """Absolute mirror path of a FornixFile; rejects ``..`` traversal."""
-    _validate_no_traversal(workspace_id)
-    if parent_path is not None:
-        _validate_no_traversal(parent_path)
-    _validate_no_traversal(name)
-    rel = name if not parent_path else f"{parent_path.strip('/')}/{name}"
-    return os.path.join(mirror_root(workspace_id), rel)
+    """Display/test path only; disk I/O must use the descriptor operations."""
+    validate_component(name)
+    parent = normalize_parent(parent_path)
+    return str(Path(mirror_root(workspace_id)) / (parent or "").lstrip("/") / name)
 
 
-def sync_write(
-    workspace_id: str,
-    parent_path: str | None,
-    name: str,
-    *,
-    content: str | None,
-    is_directory: bool,
-) -> None:
-    """Mirror a create: mkdir -p parents; directories -> mkdir, files -> write."""
-    target = mirror_abs_path(workspace_id, parent_path, name)
-    if is_directory:
-        os.makedirs(target, exist_ok=True)
-        return
-    os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
-    with open(target, "w", encoding="utf-8") as fh:
-        fh.write(content or "")
+@contextmanager
+def _parent_fd(workspace_id: str, parent_path: str | None, *, create: bool):
+    validate_component(workspace_id)
+    parent = normalize_parent(parent_path)
+    root = Path(settings.FORNIX_ROOT).absolute()
+    if create:
+        # Parents of this administrator-selected root are platform-owned.
+        root.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            root.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+    descriptors = [os.open(root, _DIR_FLAGS)]
+    try:
+        components = [workspace_id, "shared", *((parent or "").strip("/").split("/") if parent else [])]
+        for component in components:
+            if create:
+                try:
+                    os.mkdir(component, mode=0o700, dir_fd=descriptors[-1])
+                except FileExistsError:
+                    pass
+            descriptors.append(os.open(component, _DIR_FLAGS, dir_fd=descriptors[-1]))
+        yield descriptors[-1]
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
 
 
-def sync_move(
-    workspace_id: str,
-    src_parent_path: str | None,
-    src_name: str,
-    dst_parent_path: str | None,
-    dst_name: str,
-) -> None:
-    """Mirror a rename/move on disk; parents of the destination are created."""
-    src = mirror_abs_path(workspace_id, src_parent_path, src_name)
-    dst = mirror_abs_path(workspace_id, dst_parent_path, dst_name)
-    if os.path.isdir(src) and os.path.exists(dst) and not os.path.isdir(dst):
-        raise OSError(f"move target exists and is not a directory: {dst}")
-    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
-    shutil.move(src, dst)
+def _entry_stat(directory: int, name: str):
+    result = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if stat.S_ISLNK(result.st_mode):
+        raise ValueError("Symbolic links are forbidden in the file mirror")
+    if not (stat.S_ISREG(result.st_mode) or stat.S_ISDIR(result.st_mode)):
+        raise ValueError("Only regular files and directories are supported")
+    return result
 
 
-def sync_remove(
-    workspace_id: str,
-    parent_path: str | None,
-    name: str,
-) -> None:
-    """Mirror a delete/archive: remove the file (or directory tree) from disk.
+def sync_read(workspace_id: str, parent_path: str | None, name: str) -> str:
+    validate_component(name)
+    with _parent_fd(workspace_id, parent_path, create=False) as parent:
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+        with os.fdopen(descriptor, "r", encoding="utf-8") as file:
+            metadata = os.fstat(file.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                raise ValueError("Only a regular, single-link file may be read")
+            return file.read()
 
-    A missing target is a no-op (the mirror already matches the DB truth);
-    real I/O errors (permissions, etc.) propagate to the caller.
-    """
-    target = mirror_abs_path(workspace_id, parent_path, name)
-    if not os.path.exists(target):
-        return
-    if os.path.isdir(target):
-        shutil.rmtree(target)
+
+def sync_write(workspace_id: str, parent_path: str | None, name: str, *,
+               content: str | None, is_directory: bool) -> None:
+    validate_component(name)
+    with _parent_fd(workspace_id, parent_path, create=True) as parent:
+        try:
+            _entry_stat(parent, name)
+        except FileNotFoundError:
+            pass
+        if is_directory:
+            try:
+                os.mkdir(name, mode=0o700, dir_fd=parent)
+            except FileExistsError:
+                descriptor = os.open(name, _DIR_FLAGS, dir_fd=parent)
+                os.close(descriptor)
+            return
+        temporary = ".eyot-write-" + token_hex(16)
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                 mode=0o600, dir_fd=parent)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+                file.write(content or "")
+            os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+        finally:
+            try:
+                os.unlink(temporary, dir_fd=parent)
+            except FileNotFoundError:
+                pass
+
+
+def sync_move(workspace_id: str, src_parent_path: str | None, src_name: str,
+              dst_parent_path: str | None, dst_name: str) -> None:
+    validate_component(src_name)
+    validate_component(dst_name)
+    with _parent_fd(workspace_id, src_parent_path, create=False) as source:
+        _entry_stat(source, src_name)
+        with _parent_fd(workspace_id, dst_parent_path, create=True) as destination:
+            try:
+                _entry_stat(destination, dst_name)
+            except FileNotFoundError:
+                pass
+            os.rename(src_name, dst_name, src_dir_fd=source, dst_dir_fd=destination)
+
+
+def _remove_entry(parent: int, name: str) -> None:
+    metadata = _entry_stat(parent, name)
+    if stat.S_ISDIR(metadata.st_mode):
+        descriptor = os.open(name, _DIR_FLAGS, dir_fd=parent)
+        try:
+            for child in os.listdir(descriptor):
+                _remove_entry(descriptor, child)
+        finally:
+            os.close(descriptor)
+        os.rmdir(name, dir_fd=parent)
     else:
-        os.remove(target)
+        os.unlink(name, dir_fd=parent)
+
+
+def sync_remove(workspace_id: str, parent_path: str | None, name: str) -> None:
+    validate_component(name)
+    try:
+        with _parent_fd(workspace_id, parent_path, create=False) as parent:
+            _remove_entry(parent, name)
+    except FileNotFoundError:
+        return

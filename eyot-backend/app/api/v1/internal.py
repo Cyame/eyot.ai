@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import uuid
 from typing import Annotated
 
@@ -11,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DB
-from app.core.dirs import _validate_no_traversal
 from app.core.errors import ConflictError, EyotError, ForbiddenError, NotFoundError
 from app.core.event_types import (
     FORNIX_FILE_CREATED,
@@ -21,6 +19,7 @@ from app.core.event_types import (
     HARNESS_REPORT_RECEIVED,
 )
 from app.core.events import emit
+from app.core.fornix_paths import split_file_path
 from app.core.glow import GlowColor, loop_status_to_glow, user_membership_glow
 from app.core.inject_queue import ack_injects, poll_pending_injects
 from app.core.instance_identity import InstanceIdentity, authenticate_instance
@@ -195,13 +194,7 @@ def _split_hub_path(path: str) -> tuple[str | None, str]:
     Mirrors central_hubs ``_split_parent_path``: ``"docs/plan.md"`` →
     ``("/docs", "plan.md")``; ``"plan.md"`` → ``(None, "plan.md")``.
     """
-    clean = path.strip("/")
-    if not clean:
-        raise ValueError(f"empty hub path: {path!r}")
-    dirname = os.path.dirname(clean)
-    basename = os.path.basename(clean)
-    parent_path = f"/{dirname}" if dirname else None
-    return parent_path, basename
+    return split_file_path(path)
 
 
 def _glow_to_dict(glow: GlowColor) -> dict[str, str]:
@@ -239,7 +232,7 @@ async def _hub_write_shared(
         ) from exc
 
     if parent_path is not None:
-        parent_dir_path, parent_name = _split_hub_path(parent_path)
+        parent_dir_path, parent_name = _split_hub_path(parent_path.lstrip("/"))
         parent = (
             await db.execute(
                 select(FornixFile).where(
@@ -315,6 +308,10 @@ async def _hub_write_shared(
         )
     except Exception as exc:  # pragma: no cover — disk failure path
         await db.rollback()
+        if fornix_sync.is_path_error(exc):
+            raise EyotError(
+                "fornix.path_invalid", "errors.fornix.path_invalid", "Unsafe file path", status_code=422
+            ) from exc
         await emit(
             FORNIX_SYNC_FAILED,
             actor_type="system",
@@ -487,7 +484,6 @@ async def internal_hub_read(body: HubReadRequest, db: DB, identity: InternalIden
                 status_code=400,
             )
         try:
-            _validate_no_traversal(ref.path)
             parent_path, name = _split_hub_path(ref.path)
         except ValueError as exc:
             raise EyotError(
@@ -496,15 +492,16 @@ async def internal_hub_read(body: HubReadRequest, db: DB, identity: InternalIden
                 f"invalid hub path {ref.path!r}",
                 status_code=400,
             ) from exc
-        target = fornix_sync.mirror_abs_path(body.workspace_id, parent_path, name)
-        if not os.path.isfile(target):
+        try:
+            content = fornix_sync.sync_read(body.workspace_id, parent_path, name)
+        except FileNotFoundError as exc:
             raise NotFoundError(
-                "internal.hub.file_not_found",
-                "errors.internal.hub.file_not_found",
-                f"Hub file '{ref.path}' not found",
-            )
-        with open(target, "r", encoding="utf-8") as fh:
-            content = fh.read()
+                "internal.hub.file_not_found", "errors.internal.hub.file_not_found", "Hub file not found"
+            ) from exc
+        except (ValueError, OSError) as exc:
+            raise EyotError(
+                "fornix.path_invalid", "errors.fornix.path_invalid", "Unsafe file path", status_code=422
+            ) from exc
         files.append(
             {
                 "scope": "hub",
@@ -527,7 +524,7 @@ async def internal_hub_write(body: HubWriteRequest, db: DB, identity: InternalId
     """
     identity.require(instance_id=body.instance_id, workspace_id=body.workspace_id)
     try:
-        _validate_no_traversal(body.path)
+        split_file_path(body.path)
     except ValueError as exc:
         raise EyotError(
             "internal.hub.path_traversal",

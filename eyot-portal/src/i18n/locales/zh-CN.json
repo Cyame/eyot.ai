@@ -857,6 +857,9 @@
     },
     "instance": {
       "env_reserved": "运行时身份与模型环境由平台管理"
+    },
+    "fornix": {
+      "path_invalid": "文件路径不安全"
     }
   },
   "onboarding": {
