@@ -72,3 +72,30 @@ environment variable names. Bare uppercase strings are literal keys. The
 optional `eyot-provider-credentials` Kubernetes Secret supplies the registered
 variables; tenants cannot modify this registry or Secret through business APIs.
 The deploy script preserves the registry when no replacement is supplied.
+
+## Controlled boundary acceptance
+
+From the repository root, run the two-organization/two-instance acceptance
+against the dedicated test namespace:
+
+```bash
+EYOT_INSTANCE_REGISTRY=localhost:5001 eyot-backend/.venv/bin/python \
+  scripts/verify-boundaries-orbstack.py run --state /tmp/eyot-boundary-qa.json
+```
+
+This creates a registered synthetic database, a backend without Kubernetes
+credentials, two real pi Hosts, and controlled upstream/proxy services. It
+checks independent keys/models/proxies, Tunnel and SSE replies, persisted
+transcripts, tenant isolation, file validation and mixed ACK rejection. It
+never calls a paid model or uses the inspection environment's business data.
+The resulting `.evidence.json` contains observations without credentials.
+
+Resources are retained for review. After explicit approval of the exact K8s
+resource list recorded in the state file, use `cleanup --state <path>
+--confirmed-k8s-cleanup`. Cleanup verifies names and ownership labels before
+removing resources, waits for foreground deletion, then drops only the
+registered synthetic database. It retains the namespace and PostgreSQL.
+
+The current orbstack registry listens on `localhost:5001` because macOS owns
+port 5000. Set `EYOT_INSTANCE_REGISTRY` when building/pushing images; deployment
+stores that setting for the backend and preserves it on later invocations.
