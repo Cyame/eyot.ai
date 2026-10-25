@@ -99,7 +99,12 @@ log "engine-v = ${ENGINE_V} (pi package pin)"
 # EYOT_INSTANCE_REGISTRY default localhost:5000), so the deploy script only
 # preflights local presence of the six images. Keep the registry env in sync
 # with both build-instance-images.sh and deploy_service.py.
-REGISTRY="${EYOT_INSTANCE_REGISTRY:-localhost:5000}"
+REGISTRY="${EYOT_INSTANCE_REGISTRY:-}"
+if [[ -z "$REGISTRY" ]]; then
+  REGISTRY="$(kubectl get secret eyot-backend-secrets -n "$NS" \
+    -o jsonpath='{.data.EYOT_INSTANCE_REGISTRY}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+fi
+REGISTRY="${REGISTRY:-localhost:5000}"
 INSTANCE_IMAGES=(
   "$REGISTRY/eyot-instance-base:${ENGINE_V}"
   "$REGISTRY/eyot-instance-fox:${ENGINE_V}"
@@ -185,6 +190,7 @@ apply_secret eyot-backend-secrets \
   --from-literal=JWT_SECRET="$JWT_SECRET" \
   --from-literal=ENCRYPTION_KEY="$ENCRYPTION_KEY" \
   --from-literal=EYOT_K8S_DISABLED="$EYOT_K8S_DISABLED" \
+  --from-literal=EYOT_INSTANCE_REGISTRY="$REGISTRY" \
   --from-literal=EYOT_INSTANCE_IMAGE_PULL_POLICY="$EYOT_INSTANCE_IMAGE_PULL_POLICY" \
   --from-literal=PROVIDER_CREDENTIAL_REFS="$PROVIDER_CREDENTIAL_REFS_VALUE"
 
