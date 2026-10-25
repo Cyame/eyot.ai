@@ -10,7 +10,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_serializer
+
+from app.core.redaction import redact
 
 
 class EventOut(BaseModel):
@@ -32,3 +34,7 @@ class EventOut(BaseModel):
     payload: dict[str, Any]
     request_id: str | None
     created_at: datetime
+
+    @field_serializer("payload")
+    def redact_payload(self, value):
+        return redact(value, keep_text_token=self.type == "chat.response.chunk")

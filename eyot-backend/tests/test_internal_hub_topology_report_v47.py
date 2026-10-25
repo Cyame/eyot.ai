@@ -45,10 +45,10 @@ from app.models.event import Event
 from app.models.loop_state import LoopStatus
 from app.models.workspace import Membership, Passage
 from app.services import fornix_sync
+from tests.instance_auth import instance_headers
 
 _TEST_TOKEN = "test-eyot-internal-token"
 
-_AUTH_HEADERS = {"Authorization": f"Bearer {_TEST_TOKEN}"}
 
 
 @pytest.fixture
@@ -159,7 +159,7 @@ async def test_hub_read_returns_existing_file_content(
             "workspace_id": workspace.id,
             "refs": [{"scope": "hub", "path": "docs/plan.md"}],
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -173,9 +173,10 @@ async def test_hub_read_returns_existing_file_content(
 
 @pytest.mark.asyncio
 async def test_hub_read_rejects_traversal(
-    internal_client: TestClient, session: AsyncSession, workspace_factory
+    internal_client: TestClient, session: AsyncSession, workspace_factory, instance_factory
 ) -> None:
     workspace = await workspace_factory()
+    instance = await instance_factory(workspace_id=workspace.id)
     await session.commit()
 
     resp = internal_client.post(
@@ -184,7 +185,7 @@ async def test_hub_read_rejects_traversal(
             "workspace_id": workspace.id,
             "refs": [{"scope": "hub", "path": "../secrets.md"}],
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 400, resp.text
     assert resp.json()["error_code"] == "internal.hub.path_invalid"
@@ -192,9 +193,10 @@ async def test_hub_read_rejects_traversal(
 
 @pytest.mark.asyncio
 async def test_hub_read_missing_file_404(
-    internal_client: TestClient, session: AsyncSession, workspace_factory
+    internal_client: TestClient, session: AsyncSession, workspace_factory, instance_factory
 ) -> None:
     workspace = await workspace_factory()
+    instance = await instance_factory(workspace_id=workspace.id)
     await session.commit()
 
     resp = internal_client.post(
@@ -203,7 +205,7 @@ async def test_hub_read_missing_file_404(
             "workspace_id": workspace.id,
             "refs": [{"scope": "hub", "path": "nope.md"}],
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 404, resp.text
     assert resp.json()["error_code"] == "internal.hub.file_not_found"
@@ -238,7 +240,7 @@ async def test_hub_write_shared_dual_writes_disk_and_row(
             "path": "docs/plan.md",
             "content": "promoted plan",
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 201, resp.text
     body = resp.json()
@@ -291,7 +293,7 @@ async def test_hub_write_shared_duplicate_409(
             "path": "plan.md",
             "content": "second",
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 409, resp.text
     assert resp.json()["error_code"] == "central_hub.fornix.duplicate_path"
@@ -317,7 +319,7 @@ async def test_hub_write_work_validates_path_and_audits_only(
             "path": "work/scratch.md",
             "content": "tmp",
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 201, resp.text
     body = resp.json()
@@ -368,7 +370,7 @@ async def test_hub_write_work_rejects_illegal_paths(
             "path": bad_path,
             "content": "x",
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 400, resp.text
 
@@ -418,7 +420,7 @@ async def test_topology_returns_self_and_passage_neighbors(
     resp = internal_client.get(
         "/api/v1/internal/topology",
         params={"instance_id": inst_a.id},
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(inst_a),
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -440,16 +442,18 @@ async def test_topology_returns_self_and_passage_neighbors(
 
 
 @pytest.mark.asyncio
-async def test_topology_unknown_instance_404(
-    internal_client: TestClient, session: AsyncSession
+async def test_topology_rejects_other_instance(
+    internal_client: TestClient, session: AsyncSession, instance_factory
 ) -> None:
+    instance = await instance_factory()
+    await session.commit()
     resp = internal_client.get(
         "/api/v1/internal/topology",
         params={"instance_id": "no-such-instance"},
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
-    assert resp.status_code == 404, resp.text
-    assert resp.json()["error_code"] == "internal.topology.instance_not_found"
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["error_code"] == "internal.identity_mismatch"
 
 
 # ---------------------------------------------------------------------------
@@ -477,7 +481,7 @@ async def test_report_long_prose_without_tldr_rejected(
             "outcome": "ok",
             "changes": ["x" * 241],
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 400, resp.text
     assert resp.json()["message_key"] == "errors.internal.tldr_required"
@@ -508,7 +512,7 @@ async def test_report_success_emits_harness_report_event(
                 {"scope": "hub", "path": "docs/plan.md", "label": "plan"}
             ],
         },
-        headers=_AUTH_HEADERS,
+        headers=instance_headers(instance),
     )
     assert resp.status_code == 202, resp.text
     event_id = resp.json()["event_id"]

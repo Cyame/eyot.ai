@@ -97,7 +97,7 @@ class TestInstanceCrud:
         auth_token: str,
         auth_user_id: str,
     ) -> None:
-        """POST /api/v1/instances returns 201 with status=creating, proxy_token set,
+        """POST /api/v1/instances returns 201 with status=creating, proxy_token hidden,
         workspace_path auto-generated."""
         h = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
@@ -114,8 +114,7 @@ class TestInstanceCrud:
         assert resp.status_code == 201
         body = resp.json()
         assert body["status"] == "creating"
-        assert body["proxy_token"] is not None
-        assert len(body["proxy_token"]) > 0
+        assert "proxy_token" not in body
         assert body["workspace_path"] is not None
         assert "id" in body
 

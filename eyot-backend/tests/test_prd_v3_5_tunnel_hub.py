@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -215,6 +216,9 @@ async def test_schedule_user_turn_prefers_tunnel(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_ingest_host_frame_routes_to_composer(monkeypatch):
+    monkeypatch.setattr(
+        "app.core.composer_turns.get_turn", lambda _: SimpleNamespace(instance_id="inst", target_entity="synthetic")
+    )
     seen: list[tuple[str, dict]] = []
 
     async def fake_ingest(turn_id: str, frame: dict):
@@ -234,12 +238,16 @@ async def test_ingest_host_frame_routes_to_composer(monkeypatch):
         "turn_id": "t1",
         "instance_id": "inst",
         "token": "x",
+        "target_entity": "synthetic",
     })]
 
 
 @pytest.mark.asyncio
 async def test_ingest_host_frame_strips_finish_reason_from_done(monkeypatch):
     """v5.1 N3: Tunnel 面 done 帧不再透传 finish_reason（chat-bridge.ts 已停发）。"""
+    monkeypatch.setattr(
+        "app.core.composer_turns.get_turn", lambda _: SimpleNamespace(instance_id="inst", target_entity="synthetic")
+    )
     seen: list[tuple[str, dict]] = []
 
     async def fake_ingest(turn_id: str, frame: dict):
@@ -276,6 +284,9 @@ async def test_tunnel_message_type_includes_chat_response_activity():
 @pytest.mark.asyncio
 async def test_ingest_host_frame_routes_activity_to_composer(monkeypatch):
     """activity payload 字段名原样透传（kind/status/tool_name/delta/target_entity）。"""
+    monkeypatch.setattr(
+        "app.core.composer_turns.get_turn", lambda _: SimpleNamespace(instance_id="inst", target_entity="bob")
+    )
     seen: list[tuple[str, dict]] = []
 
     async def fake_ingest(turn_id: str, frame: dict):
@@ -315,6 +326,9 @@ async def test_ingest_host_frame_routes_activity_to_composer(monkeypatch):
 @pytest.mark.asyncio
 async def test_ingest_host_frame_activity_drops_null_optionals(monkeypatch):
     """thinking start/end 无 tool_name/delta → 可选字段从 frame 中剔除。"""
+    monkeypatch.setattr(
+        "app.core.composer_turns.get_turn", lambda _: SimpleNamespace(instance_id="inst", target_entity="synthetic")
+    )
     seen: list[tuple[str, dict]] = []
 
     async def fake_ingest(turn_id: str, frame: dict):

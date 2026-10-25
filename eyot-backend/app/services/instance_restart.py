@@ -78,6 +78,7 @@ async def restart_instance_runtime(
         await svc_scale_instance_runtime(instance.id, 0)
 
     old_hash = instance.active_hash
+    instance.proxy_token = None
     instance.status = InstanceStatus.restarting.value
     await db.flush()
 
@@ -99,6 +100,9 @@ async def restart_instance_runtime(
         session=db,
     )
     await db.commit()
+    from app.core.instance_identity import disconnect_instance
+
+    await disconnect_instance(instance.id)
 
     record_id: str | None = None
     deploy_started = False

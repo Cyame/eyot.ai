@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import secrets
 import traceback
 from contextlib import asynccontextmanager
 
@@ -48,10 +47,6 @@ async def _noop_handler(payload: dict) -> None:
 async def lifespan(app: FastAPI):
     """Startup/shutdown lifecycle."""
     configure_logging()
-
-    # P11c: process-scoped API token for /api/v1/internal/* requests.
-    if not os.environ.get("EYOT_API_TOKEN"):
-        os.environ["EYOT_API_TOKEN"] = secrets.token_urlsafe(32)
 
     # Task queue (in-memory; P5/P7 replaces with Redis, protocol unchanged).
     queue = InMemoryTaskQueue()
@@ -248,7 +243,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "error_code": "validation_error",
             "message_key": "errors.validation",
             "message": "Request validation failed",
-            "details": {"errors": jsonable_encoder(exc.errors())},
+            "details": {"errors": jsonable_encoder([
+                {key: value for key, value in item.items() if key not in {"input", "ctx"}}
+                for item in exc.errors()
+            ])},
             "request_id": getattr(request.state, "request_id", None),
         },
     )
@@ -259,7 +257,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     """Catch-all for unexpected failures; traceback leaks only in dev."""
     details = None
     if settings.ENV == "dev":
-        details = {"traceback": traceback.format_exc()}
+        details = {"traceback": "".join(traceback.format_list(traceback.extract_tb(exc.__traceback__)))}
     return JSONResponse(
         status_code=500,
         content={

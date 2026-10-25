@@ -29,11 +29,6 @@ def get_api_url() -> str:
     return os.environ.get("EYOT_API_URL", "http://eyot-backend-svc:4510")
 
 
-def get_api_token() -> str:
-    """Backend internal endpoint token (matches ``EYOT_API_TOKEN`` env on backend)."""
-    return os.environ.get("EYOT_API_TOKEN", "")
-
-
 def get_proxy_token() -> str:
     """Per-instance proxy token (matches ``Instance.proxy_token`` in DB)."""
     return os.environ.get("EYOT_PROXY_TOKEN", "")
@@ -46,7 +41,7 @@ def get_instance_id() -> str:
 
 def get_httpx_client(timeout: float = 5.0) -> httpx.AsyncClient:
     """Return a configured httpx async client for backend HTTP calls."""
-    return httpx.AsyncClient(timeout=timeout)
+    return httpx.AsyncClient(timeout=timeout, trust_env=False)
 
 
 async def emit_event(
@@ -66,7 +61,7 @@ async def emit_event(
         "resource_id": resource_id,
         "payload": payload,
     }
-    headers = {"Authorization": f"Bearer {get_api_token()}"}
+    headers = {"Authorization": f"Bearer {get_proxy_token()}", "X-Eyot-Instance-Id": get_instance_id()}
     async with get_httpx_client() as client:
         resp = await client.post(
             f"{get_api_url()}/api/v1/internal/events/emit",
@@ -98,7 +93,7 @@ async def poll_control_full(last_seen_id: int = 0) -> dict:
     see them again.
     """
     params = {"instance_id": get_instance_id(), "last_seen_id": last_seen_id}
-    headers = {"Authorization": f"Bearer {get_api_token()}"}
+    headers = {"Authorization": f"Bearer {get_proxy_token()}", "X-Eyot-Instance-Id": get_instance_id()}
     async with get_httpx_client() as client:
         resp = await client.get(
             f"{get_api_url()}/api/v1/internal/control/poll",
@@ -115,7 +110,7 @@ async def ack_injects(queue_ids: list[str]) -> int:
     POSTs to ``/api/v1/internal/control/ack``; the backend emits
     ``harness.inject_applied`` for soft_inject / wake rows.
     """
-    headers = {"Authorization": f"Bearer {get_api_token()}"}
+    headers = {"Authorization": f"Bearer {get_proxy_token()}", "X-Eyot-Instance-Id": get_instance_id()}
     async with get_httpx_client() as client:
         resp = await client.post(
             f"{get_api_url()}/api/v1/internal/control/ack",

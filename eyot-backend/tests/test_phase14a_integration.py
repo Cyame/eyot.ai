@@ -508,7 +508,6 @@ async def test_agent_runtime_k8s_mode_emits_real_token_counts_via_http(
         mod, "_resolve_workspace_path",
         AsyncMock(return_value="/tmp/ws-int-k8s"),
     )
-    monkeypatch.setattr(mod, "get_proxy_token", lambda: "int-proxy-tok")
 
     async def fake_poll_control_full(_last_seen_id: int):
         return {"events": [{"id": 1, "payload": {"action": "kill"}}], "injects": []}
@@ -539,7 +538,7 @@ async def test_agent_runtime_k8s_mode_emits_real_token_counts_via_http(
     assert checkpoints, "no checkpoint emitted via emit_event"
     cp = checkpoints[0]
     assert cp["payload"]["token_estimate"] == 100  # 20 + 80
-    assert cp["payload"]["proxy_token"] == "int-proxy-tok"
+    assert "proxy_token" not in cp["payload"]
     assert HARNESS_LOOP_STARTED in [e["type"] for e in emitted]
     assert HARNESS_LOOP_STOPPED in [e["type"] for e in emitted]
 

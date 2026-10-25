@@ -23,6 +23,7 @@ from app.models.event import Event
 from app.services import deploy_service
 from app.services.deploy_service import deploy_instance, execute_deploy_pipeline, precheck
 from app.services.k8s.event_bus import SSEEvent
+from tests.instance_auth import instance_headers
 
 _TEST_TOKEN = "p11c-integration-token"
 
@@ -172,22 +173,23 @@ async def test_sse_endpoint_streams_progress(
 
 @pytest.mark.asyncio
 async def test_internal_events_emit_writes_db(
-    deploy_app: FastAPI, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    deploy_app: FastAPI, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, instance_factory
 ) -> None:
-    monkeypatch.setenv("EYOT_API_TOKEN", _TEST_TOKEN)
+    instance = await instance_factory()
+    await session.commit()
     body = {
-        "type": "agent.integration",
-        "actor_type": "agent_pod",
-        "actor_id": "pod-1",
+        "type": "agent.pod_heartbeat",
+        "actor_type": "instance",
+        "actor_id": instance.id,
         "resource_type": "instance",
-        "resource_id": "instance-1",
+        "resource_id": instance.id,
         "payload": {"step": 3},
     }
     async with AsyncClient(transport=ASGITransport(app=deploy_app), base_url="http://test") as client:
         response = await client.post(
             "/api/v1/internal/events/emit",
             json=body,
-            headers={"Authorization": f"Bearer {_TEST_TOKEN}"},
+            headers=instance_headers(instance),
         )
     assert response.status_code == 201
     event = await session.get(Event, response.json()["event_id"])
@@ -198,22 +200,23 @@ async def test_internal_events_emit_writes_db(
 
 @pytest.mark.asyncio
 async def test_internal_control_poll_returns_recent(
-    deploy_app: FastAPI, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    deploy_app: FastAPI, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, instance_factory
 ) -> None:
-    monkeypatch.setenv("EYOT_API_TOKEN", _TEST_TOKEN)
+    instance = await instance_factory()
+    await session.commit()
     event = Event(
         type=HARNESS_CONTROL_SENT,
         actor_type="system",
         resource_type="instance",
-        resource_id="poll-instance",
+        resource_id=instance.id,
         payload={"action": "kill"},
     )
     session.add(event)
     await session.commit()
     async with AsyncClient(transport=ASGITransport(app=deploy_app), base_url="http://test") as client:
         response = await client.get(
-            "/api/v1/internal/control/poll?instance_id=poll-instance&last_seen_id=0",
-            headers={"Authorization": f"Bearer {_TEST_TOKEN}"},
+            f"/api/v1/internal/control/poll?instance_id={instance.id}&last_seen_id=0",
+            headers=instance_headers(instance),
         )
     assert response.status_code == 200
     assert response.json()["events"][0]["payload"] == {"action": "kill"}
@@ -224,7 +227,8 @@ async def test_internal_control_poll_returns_recent(
 async def test_proxy_token_env_injection(deploy_factory) -> None:
     _, ctx = await deploy_factory("proxy-integration", proxy_token="secret-proxy", env_vars={"CUSTOM": "value"})
     assert ctx.env_vars["CUSTOM"] == "value"
-    assert ctx.env_vars["EYOT_PROXY_TOKEN"] == "secret-proxy"
+    assert ctx.env_vars["EYOT_PROXY_TOKEN"] != "secret-proxy"
+    assert ctx.env_vars["EYOT_PROXY_TOKEN"] == ctx.proxy_token
     assert ctx.env_vars["EYOT_INSTANCE_ID"] == ctx.instance_id
     assert ctx.env_vars["EYOT_POD_MODE"] == "true"
     assert ctx.env_vars["EYOT_API_URL"]

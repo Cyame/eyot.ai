@@ -492,8 +492,12 @@ async def delete_instance(
         .values(deleted_at=func.now())
     )
     await soft_delete_passages_touching(db, list(mem_ids))
+    instance.proxy_token = None
     instance.soft_delete()
     await db.commit()
+    from app.core.instance_identity import disconnect_instance
+
+    await disconnect_instance(instance_id)
 
     await svc_teardown_instance_namespace(instance_id)
 
@@ -550,6 +554,8 @@ async def _transition(
         )
 
     instance.status = new_status
+    if new_status in {"pending", "failed", "deleting"}:
+        instance.proxy_token = None
 
     if event_type is not None:
         await emit(
@@ -563,6 +569,10 @@ async def _transition(
         )
 
     await db.commit()
+    if new_status in {"pending", "failed", "deleting"}:
+        from app.core.instance_identity import disconnect_instance
+
+        await disconnect_instance(instance_id)
     await db.refresh(instance)
     return instance
 
@@ -876,6 +886,7 @@ async def batch_restart_instances(
                 continue
         inst.active_hash = emp.migration_hash
         inst.status = InstanceStatus.restarting.value
+        inst.proxy_token = None
         restarted_ids.append(inst.id)
 
     await emit(
@@ -894,6 +905,10 @@ async def batch_restart_instances(
 
     await db.commit()
 
+    from app.core.instance_identity import disconnect_instance
+
+    for instance_id in restarted_ids:
+        await disconnect_instance(instance_id)
     return BatchRestartResultOut(
         restarted_count=len(restarted_ids),
         restarted_at=datetime.now(timezone.utc).isoformat(),

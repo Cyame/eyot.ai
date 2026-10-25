@@ -1064,6 +1064,14 @@
     },
     "permission": {
       "denied": "You do not have permission for this operation."
+    },
+    "internal": {
+      "credentials_invalid": "Invalid instance credentials",
+      "identity_mismatch": "Instance identity does not match the requested resource",
+      "event_forbidden": "The instance cannot emit this event"
+    },
+    "instance": {
+      "env_reserved": "Runtime environment is managed by the platform"
     }
   },
   "onboarding": {

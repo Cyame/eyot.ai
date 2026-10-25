@@ -6,10 +6,10 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
 
 from app.core.db import get_session_factory
-from app.models.instance import Instance
+from app.core.errors import EyotError
+from app.core.instance_identity import authenticate_instance
 from app.services.tunnel.protocol import TunnelMessage, TunnelMessageType
 from app.services.tunnel.tunnel_hub import (
     AUTH_TIMEOUT_S,
@@ -82,13 +82,13 @@ async def tunnel_connect(websocket: WebSocket) -> None:
         await websocket.close(code=4003, reason="invalid_credentials")
         return
 
-    await tunnel_hub.register(instance_id, websocket)
+    await tunnel_hub.register(instance_id, websocket, credential=token)
     await _safe_send(
         websocket,
         TunnelMessage(type=TunnelMessageType.AUTH_OK.value, payload={"instance_id": instance_id}),
     )
 
-    ping_task = asyncio.create_task(_ping_loop(websocket, instance_id))
+    ping_task = asyncio.create_task(_ping_loop(websocket, instance_id, token))
     try:
         while True:
             try:
@@ -97,6 +97,9 @@ async def tunnel_connect(websocket: WebSocket) -> None:
                 break
             if not isinstance(data, dict):
                 continue
+            if not await _verify_proxy_token(instance_id, token):
+                await websocket.close(code=4003, reason="credentials_revoked")
+                break
             inbound = TunnelMessage.from_dict(data)
             if inbound.type == TunnelMessageType.PONG.value:
                 continue
@@ -113,22 +116,20 @@ async def tunnel_connect(websocket: WebSocket) -> None:
 
 async def _verify_proxy_token(instance_id: str, token: str) -> bool:
     async with get_session_factory()() as session:
-        result = await session.execute(
-            select(Instance).where(
-                Instance.id == instance_id,
-                Instance.deleted_at.is_(None),
-            )
-        )
-        inst = result.scalar_one_or_none()
-        if inst is None:
+        try:
+            await authenticate_instance(session, instance_id, token)
+        except EyotError:
             return False
-        return bool(inst.proxy_token) and inst.proxy_token == token
+        return True
 
 
-async def _ping_loop(websocket: WebSocket, instance_id: str) -> None:
+async def _ping_loop(websocket: WebSocket, instance_id: str, token: str) -> None:
     try:
         while True:
             await asyncio.sleep(PING_INTERVAL_S)
+            if not await _verify_proxy_token(instance_id, token):
+                await websocket.close(code=4003, reason="credentials_revoked")
+                break
             ok = await tunnel_hub.send(
                 instance_id,
                 TunnelMessage(type=TunnelMessageType.PING.value, payload={}),

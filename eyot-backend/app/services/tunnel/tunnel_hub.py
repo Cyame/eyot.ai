@@ -23,6 +23,7 @@ PING_INTERVAL_S = 30.0
 class TunnelConnection:
     instance_id: str
     websocket: WebSocket
+    credential: str | None = field(default=None, repr=False)
     connected_at: float = field(default_factory=time.monotonic)
 
 
@@ -42,7 +43,7 @@ class TunnelHub:
     def connected_instance_ids(self) -> list[str]:
         return [iid for iid in self._connections if self.is_connected(iid)]
 
-    async def register(self, instance_id: str, websocket: WebSocket) -> None:
+    async def register(self, instance_id: str, websocket: WebSocket, *, credential: str | None = None) -> None:
         async with self._lock:
             old = self._connections.get(instance_id)
             if old is not None and old.websocket is not websocket:
@@ -51,7 +52,7 @@ class TunnelHub:
                 except Exception:  # noqa: BLE001
                     logger.debug("failed closing superseded tunnel", exc_info=True)
             self._connections[instance_id] = TunnelConnection(
-                instance_id=instance_id, websocket=websocket
+                instance_id=instance_id, websocket=websocket, credential=credential
             )
             logger.info("tunnel registered instance_id=%s", instance_id)
 
@@ -65,10 +66,30 @@ class TunnelHub:
             del self._connections[instance_id]
             logger.info("tunnel unregistered instance_id=%s", instance_id)
 
+    async def disconnect(self, instance_id: str) -> None:
+        async with self._lock:
+            current = self._connections.pop(instance_id, None)
+        if current is not None:
+            try:
+                await current.websocket.close(code=4003, reason="credentials_revoked")
+            except Exception:
+                logger.debug("revoked tunnel already closed instance_id=%s", instance_id)
+
     async def send(self, instance_id: str, message: TunnelMessage) -> bool:
         conn = self._connections.get(instance_id)
         if conn is None or conn.websocket.client_state != WebSocketState.CONNECTED:
             return False
+        if conn.credential is not None:
+            from app.core.db import get_session_factory
+            from app.core.errors import EyotError
+            from app.core.instance_identity import authenticate_instance
+
+            try:
+                async with get_session_factory()() as db:
+                    await authenticate_instance(db, instance_id, conn.credential)
+            except EyotError:
+                await self.disconnect(instance_id)
+                return False
         try:
             await conn.websocket.send_json(message.to_dict())
             return True
@@ -117,9 +138,15 @@ tunnel_hub = TunnelHub()
 
 async def ingest_host_frame(instance_id: str, message: TunnelMessage) -> None:
     """Route inbound Host frames into Composer turn queues."""
-    from app.core.composer_turns import ingest_tunnel_chat_frame
+    from app.core.composer_turns import get_turn, ingest_tunnel_chat_frame
 
     msg_type = message.type
+    if msg_type.startswith("chat.response."):
+        turn_id = message.turn_id or message.payload.get("turn_id")
+        turn = get_turn(str(turn_id)) if turn_id else None
+        if turn is None or turn.instance_id != instance_id:
+            logger.warning("tunnel rejected foreign or unknown turn instance_id=%s", instance_id)
+            return
     if msg_type in (
         TunnelMessageType.CHAT_RESPONSE_CHUNK.value,
         TunnelMessageType.CHAT_RESPONSE_DONE.value,
@@ -135,7 +162,7 @@ async def ingest_host_frame(instance_id: str, message: TunnelMessage) -> None:
             "instance_id": instance_id,
             "token": message.payload.get("token"),
             "message": message.payload.get("message"),
-            "target_entity": message.payload.get("target_entity"),
+            "target_entity": turn.target_entity,
             "status": message.payload.get("status"),
         }
         # Drop null optional fields for cleaner SSE
@@ -158,7 +185,7 @@ async def ingest_host_frame(instance_id: str, message: TunnelMessage) -> None:
             "status": message.payload.get("status"),
             "tool_name": message.payload.get("tool_name"),
             "delta": message.payload.get("delta"),
-            "target_entity": message.payload.get("target_entity"),
+            "target_entity": turn.target_entity,
         }
         # Drop null optional fields for cleaner SSE
         frame = {k: v for k, v in frame.items() if v is not None}

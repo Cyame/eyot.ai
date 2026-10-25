@@ -102,6 +102,7 @@ async def emit(
         swallowed (best-effort contract).
     """
     from app.core.errors import EyotError
+    from app.core.redaction import redact
     from app.core.resource_scope import ResourceScope, load_resource_scope, resource_models
 
     scope = ResourceScope()
@@ -116,7 +117,7 @@ async def emit(
         actor_id=actor_id,
         resource_type=resource_type,
         resource_id=resource_id,
-        payload=payload if payload is not None else {},
+        payload=redact(payload, keep_text_token=event_type == "chat.response.chunk") if payload is not None else {},
         request_id=request_id,
         organization_id=scope.organization_id,
         namespace_id=scope.namespace_id,

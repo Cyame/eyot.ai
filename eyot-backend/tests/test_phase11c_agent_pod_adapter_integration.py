@@ -29,7 +29,6 @@ def _configure_k8s_runtime(
     poll_control = AsyncMock(return_value={"events": [], "injects": []})
     monkeypatch.setattr(_runtime, "is_k8s_pod_mode", lambda: True)
     monkeypatch.setattr(_runtime, "_resolve_workspace_path", AsyncMock(return_value="/tmp/p11c-pod"))
-    monkeypatch.setattr(_runtime, "get_proxy_token", lambda: proxy_token)
     monkeypatch.setattr(_runtime, "emit_event", emit_event)
     monkeypatch.setattr(_runtime, "poll_control_full", poll_control)
     monkeypatch.setattr(_runtime, "_ITERATIONS", 1)
@@ -104,14 +103,14 @@ async def test_local_mode_unchanged_integration(
 
 
 @pytest.mark.asyncio
-async def test_proxy_token_in_payload(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pod checkpoint payload carries the injected proxy token."""
+async def test_proxy_token_is_absent_from_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pod credentials travel through HTTP headers and never in audit payloads."""
     emit_event, _ = _configure_k8s_runtime(monkeypatch, proxy_token="proxy-from-env")
     await run_agent_loop("instance-proxy")
     checkpoint = next(
         call for call in emit_event.await_args_list if call.args[0] == HARNESS_CHECKPOINT
     )
-    assert checkpoint.kwargs["payload"]["proxy_token"] == "proxy-from-env"
+    assert "proxy_token" not in checkpoint.kwargs["payload"]
     assert checkpoint.kwargs["payload"].get("token_estimate") is not None
     assert checkpoint.kwargs["payload"].get("snapshot", {}).get("iteration") == 0
 

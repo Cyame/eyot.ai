@@ -2,11 +2,11 @@
 
 Each iteration calls ``LLMClient.complete()``, writes a ``Memory``
 side-effect, and emits ``HARNESS_CHECKPOINT`` carrying real
-``token_estimate`` plus the K8s ``proxy_token``. Mode is selected via
+``token_estimate``. Mode is selected via
 ``is_k8s_pod_mode()``: local uses in-process ``emit()`` + DB status;
 K8s uses HTTP ``emit_event()`` + ``poll_control()``. P14a preset
 selection defaults to ``fox``. K8s-mode events (LOOP_STARTED /
-CHECKPOINT / LOOP_STOPPED) all carry ``proxy_token`` (anti-spoofing).
+CHECKPOINT / LOOP_STOPPED) use transport-level per-instance credentials.
 """
 
 from __future__ import annotations
@@ -38,7 +38,6 @@ from app.services.llm.llm_client import LLMClient, LLMError
 from .k8s_adapter import (
     ack_injects,
     emit_event,
-    get_proxy_token,
     is_k8s_pod_mode,
     poll_control,  # noqa: F401 — module-level attribute for test monkeypatch
     poll_control_full,
@@ -308,8 +307,7 @@ async def run_agent_loop(instance_id: str) -> None:
     async def _emit(event_type: str, payload: dict[str, Any]) -> None:
         """Emit one event — HTTP in K8s mode, in-process in local mode.
 
-        K8s-mode payloads carry ``proxy_token`` on every event so the
-        backend can attribute and authenticate the pod (anti-spoofing).
+        K8s-mode calls authenticate through HTTP headers; payloads contain no credential.
         """
         if k8s_mode:
             await emit_event(
@@ -329,7 +327,7 @@ async def run_agent_loop(instance_id: str) -> None:
                 await s.commit()
 
     try:
-        await _emit(HARNESS_LOOP_STARTED, {"proxy_token": get_proxy_token() or ""})
+        await _emit(HARNESS_LOOP_STARTED, {})
 
         i = 0
         while not stop_flag.is_set() and i < _ITERATIONS:
@@ -390,7 +388,6 @@ async def run_agent_loop(instance_id: str) -> None:
                     )
 
             await _emit(HARNESS_CHECKPOINT, {
-                "proxy_token": get_proxy_token() or "",
                 "token_estimate": response.prompt_tokens + response.completion_tokens,
                 "stop_reason": response.stop_reason,
                 "snapshot": {"iteration": i, "content_preview": response.content[:100]},
@@ -409,7 +406,7 @@ async def run_agent_loop(instance_id: str) -> None:
 
         await _emit(
             HARNESS_LOOP_STOPPED,
-            {"proxy_token": get_proxy_token() or "", "iterations": i},
+            {"iterations": i},
         )
     finally:
         supervisor._runtime_tasks.pop(instance_id, None)

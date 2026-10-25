@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ConflictError, NotFoundError
 from app.core.event_types import INSTANCE_CREATED, INSTANCE_KNOWLEDGE_INCONSISTENT
 from app.core.events import emit
+from app.core.instance_identity import new_instance_token
 from app.core.knowledge_spawn import (
     build_spawn_knowledge_payload,
     check_knowledge_consistency,
@@ -150,7 +151,7 @@ async def create_introduced_instance(
         workspace_path=resolved_path,
         status=InstanceStatus.creating.value,
         runtime_config=runtime_config,
-        proxy_token=str(uuid4()),
+        proxy_token=new_instance_token(),
         active_hash=active_hash,
     )
     db.add(instance)

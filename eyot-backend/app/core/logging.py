@@ -9,6 +9,12 @@ import sys
 from loguru import logger
 
 from app.core.config import settings
+from app.core.redaction import redact
+
+
+def _redact_record(record) -> None:
+    record["message"] = redact(record["message"])
+    record["extra"] = redact(record["extra"])
 
 
 class InterceptHandler(logging.Handler):
@@ -58,7 +64,7 @@ def configure_logging() -> None:
 
     # 2. Default extra so that {extra[request_id]} never raises KeyError in
     #    request-less contexts (lifespan, background workers, etc.).
-    logger.configure(extra={"request_id": "-"})
+    logger.configure(extra={"request_id": "-"}, patcher=_redact_record)
 
     # 3. Attach the appropriate sink.
     if settings.ENV == "dev":
@@ -66,6 +72,7 @@ def configure_logging() -> None:
             sys.stderr,
             level=settings.LOG_LEVEL,
             colorize=True,
+            diagnose=False,
             format=(
                 "<green>{time:HH:mm:ss.SSS}</green> | "
                 "<level>{level: <8}</level> | "
@@ -78,6 +85,7 @@ def configure_logging() -> None:
             sys.stdout,
             level=settings.LOG_LEVEL,
             serialize=True,
+            diagnose=False,
         )
 
     # 4. Bridge stdlib → loguru.

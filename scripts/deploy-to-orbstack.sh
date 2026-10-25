@@ -139,14 +139,6 @@ EYOT_K8S_DISABLED="${EYOT_K8S_DISABLED:-false}"
 # v5.1 G8: registry images may be updated in place, so instance pods must
 # always re-pull (Never was the old shared-daemon assumption).
 EYOT_INSTANCE_IMAGE_PULL_POLICY="${EYOT_INSTANCE_IMAGE_PULL_POLICY:-Always}"
-# Stable internal token for instance pods ↔ backend /api/v1/internal/*.
-# Reuse the live secret value when present so redeploys do not rotate it.
-EXISTING_API_TOKEN="$(
-  kubectl get secret eyot-backend-secrets -n "$NS" \
-    -o jsonpath='{.data.EYOT_API_TOKEN}' 2>/dev/null | base64 -d 2>/dev/null || true
-)"
-EYOT_API_TOKEN="${EYOT_API_TOKEN:-${EXISTING_API_TOKEN:-$(openssl rand -base64 32)}}"
-
 apply_secret() {
   local name="$1"; shift
   kubectl create secret generic "$name" -n "$NS" "$@" \
@@ -183,8 +175,7 @@ apply_secret eyot-backend-secrets \
   --from-literal=JWT_SECRET="$JWT_SECRET" \
   --from-literal=ENCRYPTION_KEY="$ENCRYPTION_KEY" \
   --from-literal=EYOT_K8S_DISABLED="$EYOT_K8S_DISABLED" \
-  --from-literal=EYOT_INSTANCE_IMAGE_PULL_POLICY="$EYOT_INSTANCE_IMAGE_PULL_POLICY" \
-  --from-literal=EYOT_API_TOKEN="$EYOT_API_TOKEN"
+  --from-literal=EYOT_INSTANCE_IMAGE_PULL_POLICY="$EYOT_INSTANCE_IMAGE_PULL_POLICY"
 
 log "Applying backend RBAC + backend and portal manifests"
 kubectl apply -f "$MANIFEST_DIR/backend-rbac.yaml"

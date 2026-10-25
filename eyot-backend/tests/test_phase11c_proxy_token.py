@@ -68,7 +68,8 @@ async def test_proxy_token_in_deployment_env(
     )
 
     assert record_id is not None
-    assert ctx.env_vars["EYOT_PROXY_TOKEN"] == proxy_token
+    assert ctx.env_vars["EYOT_PROXY_TOKEN"] != proxy_token
+    assert ctx.env_vars["EYOT_PROXY_TOKEN"] == ctx.proxy_token
     assert ctx.env_vars["EYOT_PROXY_TOKEN"] != "", (
         "EYOT_PROXY_TOKEN must not be empty after injection"
     )
@@ -81,11 +82,11 @@ async def test_proxy_token_in_deployment_env(
 
 
 @pytest.mark.asyncio
-async def test_proxy_token_in_emit_payload(
+async def test_proxy_token_is_redacted_from_audit_payload(
     wired_factory,  # noqa: ARG001
     session, instance_factory, workspace_factory, entity_factory, loop_state_factory,
 ) -> None:
-    """Supervisor ``_on_harness_event`` keeps ``proxy_token`` in the payload."""
+    """Checkpoint metrics dispatch normally while persisted credentials are redacted."""
     await supervisor.start()
     workspace = await workspace_factory()
     entity = await entity_factory()
@@ -130,6 +131,5 @@ async def test_proxy_token_in_emit_payload(
     ).scalars().all()
     assert rows, "HARNESS_CHECKPOINT must persist into the events table"
     persisted = rows[-1].payload or {}
-    assert persisted.get("proxy_token") == proxy_token, (
-        "supervisor must not strip proxy_token from the payload"
-    )
+    assert persisted.get("proxy_token") == "***"
+    assert proxy_token not in str(persisted)

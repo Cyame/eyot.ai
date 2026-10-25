@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_serializer
+
+from app.core.redaction import redact
 
 
 class InstanceCreate(BaseModel):
@@ -44,11 +46,14 @@ class InstanceOut(BaseModel):
     display_status: str | None = None
     in_conversation: bool = False
 
+    @field_serializer("runtime_config")
+    def redact_runtime_config(self, value):
+        return redact(value)
+
 
 class InstanceOutWithToken(InstanceOut):
-    """Response body for Instance creation, including its proxy token."""
+    """Creation response with deploy hints; credentials are delivered only by Secret."""
 
-    proxy_token: str | None = None
     # Set when introduce/deploy kicks off a K8s pipeline (portal progress UI).
     deploy_record_id: str | None = None
     # v4.9.3 non-blocking spawn hint: {"missing": [slug, ...]} when the

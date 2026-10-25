@@ -118,13 +118,9 @@ def _load_deploy_config_snapshot(record: DeployRecord) -> dict[str, str | int | 
 
 def _dump_deploy_config_snapshot(snapshot: dict[str, object]) -> str:
     """Serialize a deploy context snapshot deterministically (redact secrets)."""
-    from app.services.llm.instance_pi_env import redact_env_for_snapshot
+    from app.core.redaction import redact
 
-    safe = dict(snapshot)
-    env = safe.get("env_vars")
-    if isinstance(env, dict):
-        safe["env_vars"] = redact_env_for_snapshot(env)
-    return json.dumps(safe, default=str, sort_keys=True)
+    return json.dumps(redact(snapshot), default=str, sort_keys=True)
 
 
 PROGRESS_STEP_NAMES: Final[list[str]] = [
@@ -269,27 +265,31 @@ def _namespace_for(instance_id: str) -> str:
 
 def _instance_pod_env(instance_id: str, proxy_token: str, extra: dict[str, str]) -> dict[str, str]:
     """Env injected into every instance pod (API reachability + identity + pi)."""
-    api_url = extra.get("EYOT_API_URL") or os.environ.get(
+    api_url = os.environ.get(
         "EYOT_API_URL",
         "http://eyot-backend.eyot.svc.cluster.local:4510",
     )
-    # Lifespan may mint EYOT_API_TOKEN into process env; pods need the same value
-    # to call /api/v1/internal/* (emit / control poll).
-    api_token = extra.get("EYOT_API_TOKEN") or os.environ.get("EYOT_API_TOKEN", "")
-    tunnel_url = extra.get("EYOT_TUNNEL_URL") or os.environ.get("EYOT_TUNNEL_URL", "")
-    workspace_path = extra.get("EYOT_WORKSPACE_PATH") or "/data"
-    env: dict[str, str] = {
+    from app.core.errors import ValidationError
+
+    reserved = {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_TLS_REJECT_UNAUTHORIZED"}
+    provider_keys = {"OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
+                     "GOOGLE_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY"}
+    if any(k.upper().startswith(("EYOT_", "PI_")) or k.upper() in reserved | provider_keys for k in extra):
+        raise ValidationError(
+            "instance.env_reserved", "errors.instance.env_reserved",
+            "Runtime identity and provider environment is managed by the platform",
+        )
+    tunnel_url = os.environ.get("EYOT_TUNNEL_URL", "")
+    env = {
         **extra,
         "EYOT_PROXY_TOKEN": proxy_token,
         "EYOT_INSTANCE_ID": instance_id,
         "EYOT_POD_MODE": "true",
         "EYOT_API_URL": api_url,
-        "EYOT_WORKSPACE_PATH": workspace_path,
+        "EYOT_WORKSPACE_PATH": "/data",
     }
     if tunnel_url:
         env["EYOT_TUNNEL_URL"] = tunnel_url
-    if api_token:
-        env["EYOT_API_TOKEN"] = api_token
     return env
 
 
@@ -327,9 +327,8 @@ async def _instance_pod_env_async(
     base = _instance_pod_env(instance_id, proxy_token, extra or {})
     pi_env = await resolve_pi_env_for_instance(db, instance_id)
     knowledge_env = await _knowledge_env_for_instance(db, instance_id)
-    # Caller extras / EYOT_* win over pi defaults; knowledge vars never
-    # override the caller's explicit EYOT_*/KNOWLEDGE_* settings.
-    return {**pi_env, **knowledge_env, **base}
+    # Platform identity and effective provider configuration cannot be overridden.
+    return {**knowledge_env, **base, **pi_env}
 
 
 # ---------------------------------------------------------------------------
@@ -353,8 +352,8 @@ class _DeployContext:
     mem_request: str
     mem_limit: str
     storage_size: str
-    env_vars: dict[str, str]
-    proxy_token: str
+    env_vars: dict[str, str] = field(repr=False)
+    proxy_token: str = field(repr=False)
     workspace_id: str = ""
     agent_bundle: dict[str, str] = field(default_factory=dict)
     preset_slug: str | None = None
@@ -460,6 +459,9 @@ async def deploy_instance(
         entity = await db.get(Entity, entity_id)
         preset_slug = entity.preset_slug if entity is not None else None
 
+    from app.core.instance_identity import new_instance_token
+
+    proxy_token = new_instance_token()
     instance = Instance(
         workspace_path=name,
         workspace_id=workspace_id,
@@ -536,7 +538,10 @@ async def deploy_existing_instance(
     entity = await db.get(Entity, instance.entity_id)
     preset_slug = entity.preset_slug if entity is not None else None
     name = _k8s_resource_name(instance_id)
-    proxy_token = instance.proxy_token or ""
+    from app.core.instance_identity import new_instance_token
+
+    proxy_token = new_instance_token()
+    instance.proxy_token = proxy_token
     revision = await _next_deploy_revision(db, instance_id)
 
     record = DeployRecord(
@@ -573,6 +578,9 @@ async def deploy_existing_instance(
     record.config_snapshot = _dump_deploy_config_snapshot(asdict(ctx))
     _set_progress_step_names(record, PROGRESS_STEP_NAMES)
     await db.commit()
+    from app.core.instance_identity import disconnect_instance
+
+    await disconnect_instance(instance_id)
     return record_id, ctx
 
 
@@ -638,7 +646,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
         )
         await _publish(2, "done")
 
-        # 3. env secret (create-or-patch so EYOT_API_TOKEN refreshes on redeploy)
+        # 3. per-instance environment Secret (fresh identity on each revision)
         await _publish(3, "running")
         secret = build_env_secret(
             f"{ctx.name}-env", ctx.namespace, env_vars=ctx.env_vars, labels=labels,

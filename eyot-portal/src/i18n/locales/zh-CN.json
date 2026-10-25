@@ -849,6 +849,14 @@
     },
     "permission": {
       "denied": "你没有执行该操作的权限。"
+    },
+    "internal": {
+      "credentials_invalid": "实例凭据无效",
+      "identity_mismatch": "实例身份与请求资源不匹配",
+      "event_forbidden": "实例不能上报此事件"
+    },
+    "instance": {
+      "env_reserved": "运行时身份与模型环境由平台管理"
     }
   },
   "onboarding": {

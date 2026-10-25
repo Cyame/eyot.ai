@@ -8,7 +8,7 @@ Covers:
    called and HARNESS_CHECKPOINT fires via in-process emit().
 2. ``test_k8s_mode_calls_llm_via_http`` — K8s mode: LLMClient.complete()
    is called and HARNESS_CHECKPOINT fires via emit_event() with
-   ``proxy_token`` populated.
+   credentials kept out of the payload.
 3. ``test_token_estimate_in_checkpoint_payload`` — the checkpoint payload
    carries ``token_estimate`` from ``LLMResponse.prompt_tokens +
    completion_tokens``.
@@ -158,14 +158,11 @@ async def test_local_mode_calls_llm(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.asyncio
 async def test_k8s_mode_calls_llm_via_http(monkeypatch: pytest.MonkeyPatch) -> None:
     """K8s mode: LLMClient.complete() is called; HARNESS_CHECKPOINT fires via emit_event()
-    with proxy_token populated."""
+    without credential values in payloads."""
     monkeypatch.setattr(_runtime, "is_k8s_pod_mode", lambda: True)
     monkeypatch.setattr(
         _runtime, "_resolve_workspace_path",
         AsyncMock(return_value="/tmp/fake-ws-p14a-k8s"),
-    )
-    monkeypatch.setattr(
-        _runtime, "get_proxy_token", lambda: "k8s-proxy-token",
     )
 
     # Run exactly 2 iterations and exit naturally — deterministic and fast.
@@ -238,7 +235,7 @@ async def test_k8s_mode_calls_llm_via_http(monkeypatch: pytest.MonkeyPatch) -> N
     assert len(checkpoints) >= 1, f"expected at least one checkpoint via HTTP, got {emit_event_calls}"
 
     first = checkpoints[0]
-    assert first["payload"]["proxy_token"] == "k8s-proxy-token"
+    assert "proxy_token" not in first["payload"]
     assert first["payload"]["token_estimate"] == 45  # 15 + 30
 
 

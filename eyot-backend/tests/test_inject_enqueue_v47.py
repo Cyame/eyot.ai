@@ -30,10 +30,10 @@ from starlette.testclient import TestClient
 from app.core.event_types import HARNESS_INJECT_APPLIED, HARNESS_INJECT_REQUESTED
 from app.models.event import Event
 from app.models.inject_queue import InstanceInjectQueue
+from tests.instance_auth import instance_headers
 
 _TEST_TOKEN = "v47-internal-token"
 
-_INTERNAL_HEADERS = {"Authorization": f"Bearer {_TEST_TOKEN}"}
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -300,7 +300,7 @@ async def test_poll_returns_same_queue_id_and_marks_delivered(
     queue_id = resp.json()["queue_id"]
 
     poll_url = f"/api/v1/internal/control/poll?instance_id={inst.id}&last_seen_id=0"
-    poll1 = client.get(poll_url, headers=_INTERNAL_HEADERS)
+    poll1 = client.get(poll_url, headers=instance_headers(inst))
     assert poll1.status_code == 200, poll1.text
     body = poll1.json()
     # Control events logic untouched: no control events exist here.
@@ -322,7 +322,7 @@ async def test_poll_returns_same_queue_id_and_marks_delivered(
     assert row is not None
     assert row.status == "delivered"
 
-    poll2 = client.get(poll_url, headers=_INTERNAL_HEADERS)
+    poll2 = client.get(poll_url, headers=instance_headers(inst))
     assert poll2.status_code == 200, poll2.text
     assert poll2.json()["injects"] == []
 
@@ -350,13 +350,13 @@ async def test_ack_returns_count_and_emits_applied(
     )
     queue_id = resp.json()["queue_id"]
     poll_url = f"/api/v1/internal/control/poll?instance_id={inst.id}&last_seen_id=0"
-    poll = client.get(poll_url, headers=_INTERNAL_HEADERS)
+    poll = client.get(poll_url, headers=instance_headers(inst))
     assert poll.json()["injects"][0]["queue_id"] == queue_id
 
     ack = client.post(
         "/api/v1/internal/control/ack",
         json={"queue_ids": [queue_id]},
-        headers=_INTERNAL_HEADERS,
+        headers=instance_headers(inst),
     )
     assert ack.status_code == 200, ack.text
     assert ack.json() == {"acked": 1}
@@ -399,13 +399,13 @@ async def test_ack_notify_mode_emits_no_applied_event(
     )
     queue_id = resp.json()["queue_id"]
     poll_url = f"/api/v1/internal/control/poll?instance_id={inst.id}&last_seen_id=0"
-    poll = client.get(poll_url, headers=_INTERNAL_HEADERS)
+    poll = client.get(poll_url, headers=instance_headers(inst))
     assert poll.json()["injects"][0]["queue_id"] == queue_id
 
     ack = client.post(
         "/api/v1/internal/control/ack",
         json={"queue_ids": [queue_id]},
-        headers=_INTERNAL_HEADERS,
+        headers=instance_headers(inst),
     )
     assert ack.json() == {"acked": 1}
 

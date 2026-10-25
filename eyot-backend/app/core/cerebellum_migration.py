@@ -37,6 +37,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
+from app.core.instance_identity import new_instance_token
 from app.core.workspace import generate_workspace_path
 from app.models.central_hub import CentralHub, CerebellumAgent
 from app.models.entity import Entity
@@ -311,7 +312,7 @@ async def ensure_cerebellum_entity_and_instance(
             workspace_id=workspace_id,
             workspace_path=generate_workspace_path(entity.slug, str(uuid.uuid4())),
             status=InstanceStatus.creating.value,
-            proxy_token=str(uuid.uuid4()),
+            proxy_token=new_instance_token(),
         )
         db.add(instance)
         await db.flush()

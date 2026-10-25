@@ -3,7 +3,7 @@
 Covers:
 
 1. ``test_events_emit_writes_db_and_handlers`` — a POST to
-   ``/api/v1/internal/events/emit`` with the shared ``EYOT_API_TOKEN``
+   ``/api/v1/internal/events/emit`` with its per-instance credential
    returns 201, the event row lands in the database, and a handler
    registered against ``app.core.events`` runs.
 
@@ -30,12 +30,14 @@ import app.core.db as db_mod
 from app.api.deps import get_db
 from app.api.v1.internal import router as internal_router
 from app.core.db import get_session_factory
+from app.core.errors import EyotError
 from app.core.events import _handlers
+from app.main import eyot_error_handler
 from app.models.event import Event
+from tests.instance_auth import instance_headers
 
 _TEST_TOKEN = "test-eyot-internal-token"
 
-_AUTH_HEADERS = {"Authorization": f"Bearer {_TEST_TOKEN}"}
 
 _POD_HEARTBEAT = "agent.pod_heartbeat"
 
@@ -58,6 +60,7 @@ def internal_client(db_url: str, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             yield s
 
     app = FastAPI()
+    app.add_exception_handler(EyotError, eyot_error_handler)
     app.include_router(internal_router, prefix="/api/v1")
     app.dependency_overrides[get_db] = _override_get_db
     return TestClient(app)
@@ -70,9 +73,11 @@ def _env_setup(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_events_emit_writes_db_and_handlers(
-    internal_client: TestClient, session: AsyncSession
+    internal_client: TestClient, session: AsyncSession, instance_factory
 ) -> None:
     """A POST with the right token persists the event and runs handlers."""
+    instance = await instance_factory()
+    await session.commit()
     handler_calls: list[dict] = []
 
     async def _record(**kwargs: object) -> None:
@@ -82,10 +87,10 @@ async def test_events_emit_writes_db_and_handlers(
 
     body = {
         "type": _POD_HEARTBEAT,
-        "actor_type": "agent_pod",
-        "actor_id": "pod-abc",
+        "actor_type": "instance",
+        "actor_id": instance.id,
         "resource_type": "instance",
-        "resource_id": "inst-xyz",
+        "resource_id": instance.id,
         "payload": {"tick": 42, "alive": True},
     }
 
@@ -93,7 +98,7 @@ async def test_events_emit_writes_db_and_handlers(
         resp = internal_client.post(
             "/api/v1/internal/events/emit",
             json=body,
-            headers=_AUTH_HEADERS,
+            headers=instance_headers(instance),
         )
     finally:
         _handlers[:] = [h for h in _handlers if h[1] is not _record]
@@ -109,10 +114,10 @@ async def test_events_emit_writes_db_and_handlers(
     result = await session.execute(select(Event).where(Event.id == event_id))
     row = result.scalar_one()
     assert row.type == _POD_HEARTBEAT
-    assert row.actor_type == "agent_pod"
-    assert row.actor_id == "pod-abc"
+    assert row.actor_type == "instance"
+    assert row.actor_id == instance.id
     assert row.resource_type == "instance"
-    assert row.resource_id == "inst-xyz"
+    assert row.resource_id == instance.id
     assert row.payload == {"tick": 42, "alive": True}
 
 

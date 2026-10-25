@@ -8,8 +8,7 @@ Branching on ``app.agent_runtime.k8s_adapter.is_k8s_pod_mode()``:
 
 2. ``test_k8s_mode_emits_via_http_mocked`` — when ``is_k8s_pod_mode()``
    is True the loop calls ``emit_event()`` (HTTP adapter) for every
-   lifecycle event and includes ``proxy_token`` in the
-   ``HARNESS_CHECKPOINT`` payload.
+   lifecycle event without putting credentials in the checkpoint payload.
 
 3. ``test_k8s_mode_polls_control`` — when ``is_k8s_pod_mode()`` is True
    the loop spawns a polling task that calls ``poll_control()`` and
@@ -124,7 +123,7 @@ async def test_k8s_mode_emits_via_http_mocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``is_k8s_pod_mode() == True`` → HTTP ``emit_event()`` is used and
-    ``HARNESS_CHECKPOINT`` payloads carry ``proxy_token``.
+    ``HARNESS_CHECKPOINT`` payloads contain no credential.
 
     The in-process ``emit()`` MUST NOT be called in K8s mode.
     """
@@ -134,7 +133,6 @@ async def test_k8s_mode_emits_via_http_mocked(
         "_resolve_workspace_path",
         AsyncMock(return_value="/tmp/fake-ws-k8s"),
     )
-    monkeypatch.setattr(_runtime, "get_proxy_token", lambda: "test-proxy-token")
 
     emit_event_calls: list[dict] = []
 
@@ -178,7 +176,7 @@ async def test_k8s_mode_emits_via_http_mocked(
     assert len(checkpoints) >= 1, "expected at least one HTTP checkpoint"
 
     first = checkpoints[0]
-    assert first["payload"]["proxy_token"] == "test-proxy-token"
+    assert "proxy_token" not in first["payload"]
     assert first["payload"]["snapshot"]["iteration"] == 0
 
 

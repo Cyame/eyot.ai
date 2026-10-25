@@ -22,7 +22,6 @@ export type InstanceCreatePayload = {
 };
 
 export type InstanceWithToken = Instance & {
-  readonly proxy_token?: string | null;
   readonly deploy_record_id?: string | null;
 };
 

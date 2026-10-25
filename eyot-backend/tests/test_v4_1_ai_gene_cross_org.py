@@ -123,8 +123,8 @@ class TestAiGeneCrossOrgBoundary:
             headers={**_auth(member_token), "X-Organization-Id": bundle_a.org.id},
             json={"base_class_id": sys_bc.id},
         )
-        assert attach.status_code == 201, attach.text
-        assert attach.json()["status"] == "attached"
+        assert attach.status_code == 403, attach.text
+        assert attach.json()["error_code"] == "scope.system_readonly"
 
     @pytest.mark.asyncio
     async def test_detach_org_a_gene_from_org_b_base_class_forbidden(
