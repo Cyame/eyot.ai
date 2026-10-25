@@ -486,6 +486,11 @@ class TestSelfConsistencyCheckGeneInlineCapability:
 
 
 class TestDeployEnvSplice:
+    @pytest.fixture(autouse=True)
+    def supplied_model_configuration(self, monkeypatch):
+        from unittest.mock import AsyncMock
+        monkeypatch.setattr("app.services.llm.instance_pi_env.resolve_pi_env_for_instance", AsyncMock(return_value={}))
+
     @pytest.mark.asyncio
     async def test_pod_env_includes_knowledge_vars(
         self,

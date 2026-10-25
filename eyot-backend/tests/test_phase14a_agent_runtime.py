@@ -36,6 +36,12 @@ from app.services.llm.llm_client import LLMResponse
 
 run_agent_loop = _runtime.run_agent_loop
 
+@pytest.fixture(autouse=True)
+def supplied_orchestration_model(monkeypatch):
+    # These unit cases inject their own model; ownership/selection is tested against real cloned DBs.
+    monkeypatch.setattr("app.agent_runtime.loop._tenant_loop_client", AsyncMock(return_value=None))
+
+
 
 def _mock_llm_client(content: str = "hello", prompt_tokens: int = 11, completion_tokens: int = 22):
     """Return a mock LLMClient whose complete() returns an LLMResponse."""

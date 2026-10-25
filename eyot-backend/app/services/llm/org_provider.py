@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from app.models.organization_provider import OrganizationProvider
+from app.services.llm.egress import ProxyPolicy, http_client
 from app.services.llm.llm_client import LLMClient, LLMError
 
 # Map request_format → legacy provider_type used by LLMClient dispatch
@@ -54,22 +55,44 @@ def infer_request_format(provider_data: dict[str, Any]) -> str:
     return "completion"
 
 
-def resolve_api_key(api_key_ref: str) -> str:
-    """Resolve API key: env var of that name if set, else treat value as literal key.
+def resolve_api_key(api_key_ref: str, *, organization_id: str | None = None) -> str:
+    """Only explicit, organization-registered references may read process env."""
+    from app.core.config import settings
 
-    Portal pastes the key directly (URL + key + model). Env-var refs still work
-    when the process has that variable set (e.g. ``OPENAI_API_KEY``).
-    """
-    if not api_key_ref or not api_key_ref.strip():
-        raise LLMError(
-            "errors.llm.api_key_missing",
-            "API key is empty",
-        )
-    ref = api_key_ref.strip()
-    env_val = os.environ.get(ref)
-    if env_val:
-        return env_val
+    ref = (api_key_ref or "").strip()
+    if not ref:
+        raise LLMError("errors.llm.api_key_missing", "API key is empty")
+    if ref.startswith("env:"):
+        name = ref[4:]
+        variable = settings.PROVIDER_CREDENTIAL_REFS.get(organization_id or "", {}).get(name)
+        if not variable or not os.environ.get(variable):
+            raise LLMError(
+                "errors.llm.credential_ref_invalid", "Credential reference is unavailable for this organization"
+            )
+        return os.environ[variable]
     return ref
+
+
+def validate_provider(provider, organization_id: str, model: str | None = None) -> str:
+    if (
+        provider is None
+        or provider.organization_id != organization_id
+        or provider.deleted_at is not None
+        or not provider.enabled
+    ):
+        raise LLMError("errors.llm.provider_unavailable", "Configured provider is unavailable for this organization")
+    if provider.request_format not in _FORMAT_TO_PROVIDER_TYPE:
+        raise LLMError("errors.llm.unknown_provider", "Configured provider protocol is invalid")
+    selected = (model if model is not None else provider.default_model) or ""
+    if not selected.strip() or (provider.models_allowlist is not None and selected not in provider.models_allowlist):
+        raise LLMError("errors.llm.model_invalid", "Configured model is unavailable")
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(provider.base_url or "")
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise LLMError("errors.llm.base_url_invalid", "Provider requires an HTTP or HTTPS base URL without credentials")
+    resolve_api_key(provider.api_key_ref, organization_id=organization_id)
+    return selected
 
 
 def request_format_to_provider_type(request_format: str) -> str:
@@ -80,17 +103,22 @@ def build_llm_client_from_org_provider(
     provider: OrganizationProvider,
     *,
     model: str | None = None,
+    organization=None,
 ) -> LLMClient:
     """Materialize an LLMClient from a world OrganizationProvider row."""
-    api_key = resolve_api_key(provider.api_key_ref)
+    if organization is None or organization.deleted_at is not None:
+        raise LLMError("errors.llm.organization_required", "Organization context is required")
+    selected = validate_provider(provider, organization.id, model)
+    api_key = resolve_api_key(provider.api_key_ref, organization_id=organization.id)
     provider_type = request_format_to_provider_type(provider.request_format)
     return LLMClient(
         provider_type=provider_type,
         api_key=api_key,
         base_url=provider.base_url,
-        default_model=model or provider.default_model,
+        default_model=selected,
         verify_ssl=bool(provider.verify_ssl),
         request_format=provider.request_format,
+        proxy_policy=ProxyPolicy.from_organization(organization),
     )
 
 
@@ -137,12 +165,13 @@ async def fetch_models_from_endpoint(
     models_endpoint_mode: str = "inherit",
     models_base_url: str | None = None,
     provider_slug: str = "custom",
+    organization=None,
 ) -> tuple[list[dict], str | None]:
     """GET remote /models. Never falls back to models.dev."""
-    import httpx
-
     try:
-        api_key = resolve_api_key(api_key_ref)
+        if organization is None:
+            raise LLMError("errors.llm.organization_required", "Organization context is required")
+        api_key = resolve_api_key(api_key_ref, organization_id=organization.id)
         url = _models_url_from_parts(
             base_url=base_url,
             models_endpoint_mode=models_endpoint_mode,
@@ -159,13 +188,14 @@ async def fetch_models_from_endpoint(
         headers["Authorization"] = f"Bearer {api_key}"
 
     try:
-        async with httpx.AsyncClient(verify=bool(verify_ssl), timeout=15.0) as client:
+        async with http_client(organization=organization, verify=bool(verify_ssl), timeout=15.0) as client:
             resp = await client.get(url, headers=headers)
             if resp.status_code >= 400:
-                return [], f"HTTP {resp.status_code}: {resp.text[:300]}"
+                return [], f"HTTP {resp.status_code}"
             data = resp.json()
     except Exception as exc:  # noqa: BLE001
-        return [], str(exc)
+        from app.core.redaction import redact
+        return [], redact(str(exc)).replace(api_key, "***")
 
     items: list[dict] = []
     raw_list = data.get("data") if isinstance(data, dict) else data
@@ -187,6 +217,8 @@ async def fetch_models_from_endpoint(
 
 async def fetch_custom_models(
     provider: OrganizationProvider,
+    *,
+    organization=None,
 ) -> tuple[list[dict], str | None]:
     """Return (items, error) for a saved OrganizationProvider row."""
     return await fetch_models_from_endpoint(
@@ -197,4 +229,5 @@ async def fetch_custom_models(
         models_endpoint_mode=provider.models_endpoint_mode,
         models_base_url=provider.models_base_url,
         provider_slug=provider.slug,
+        organization=organization,
     )

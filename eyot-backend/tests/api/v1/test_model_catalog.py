@@ -151,11 +151,12 @@ def test_allowlist_branch_unknown_model_has_none_capabilities(
         ),
     ):
         # Re-allowlist with an id the snapshot does not know.
-        client.patch(
+        updated = client.patch(
             f"/api/v1/organizations/default/providers/{provider_id}",
             headers=_auth(auth_token),
-            json={"models_allowlist": ["glm-5"]},
+            json={"models_allowlist": ["glm-5"], "default_model": "glm-5"},
         )
+        assert updated.status_code == 200, updated.text
         resp = client.get(
             "/api/v1/model-catalog",
             params={"provider_id": provider_id},

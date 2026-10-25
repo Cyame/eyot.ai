@@ -14,6 +14,15 @@ import { OrganizationProvidersPanel } from '@/pages/organization/OrganizationPro
 import { OrganizationWorldPanel } from '@/pages/organization/OrganizationWorldPanels';
 import { useSessionStore } from '@/stores/session';
 
+const PROXY_FIELDS = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const;
+type ProxyField = (typeof PROXY_FIELDS)[number];
+const PROXY_LABELS = {
+  http_proxy: 'settings.httpProxy',
+  https_proxy: 'settings.httpsProxy',
+  all_proxy: 'settings.allProxy',
+  no_proxy: 'settings.noProxy',
+} as const;
+
 export default function WorldSettingsPage() {
   const { t } = useTranslation();
   const { orgId } = useParams<{ orgId: string }>();
@@ -50,10 +59,13 @@ export default function WorldSettingsPage() {
   const [org, setOrg] = useState<Organization | null>(null);
   const [orgName, setOrgName] = useState('');
   const [useProxy, setUseProxy] = useState(false);
-  const [proxyHost, setProxyHost] = useState('');
-  const [proxyPort, setProxyPort] = useState('');
-  const [proxyUsername, setProxyUsername] = useState('');
-  const [proxyPassword, setProxyPassword] = useState('');
+  const [proxyValues, setProxyValues] = useState<Record<ProxyField, string>>({
+    http_proxy: '',
+    https_proxy: '',
+    all_proxy: '',
+    no_proxy: '',
+  });
+  const [proxyDirty, setProxyDirty] = useState<ReadonlySet<ProxyField>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,10 +81,13 @@ export default function WorldSettingsPage() {
       setOrg(data);
       setOrgName(data.name);
       setUseProxy(data.use_proxy);
-      setProxyHost(data.proxy_host ?? '');
-      setProxyPort(data.proxy_port !== null ? String(data.proxy_port) : '');
-      setProxyUsername(data.proxy_username ?? '');
-      setProxyPassword(data.proxy_password ?? '');
+      setProxyValues({
+        http_proxy: data.http_proxy ?? '',
+        https_proxy: data.https_proxy ?? '',
+        all_proxy: data.all_proxy ?? '',
+        no_proxy: data.no_proxy ?? '',
+      });
+      setProxyDirty(new Set());
     } catch (error) {
       setErrorMessage(resolveError(t, error));
     } finally {
@@ -132,13 +147,19 @@ export default function WorldSettingsPage() {
         method: 'PATCH',
         body: JSON.stringify({
           use_proxy: useProxy,
-          proxy_host: proxyHost.trim() || null,
-          proxy_port: proxyPort.trim() ? Number(proxyPort.trim()) : null,
-          proxy_username: proxyUsername.trim() || null,
-          proxy_password: proxyPassword.trim() || null,
+          ...Object.fromEntries(
+            [...proxyDirty].map((key) => [key, proxyValues[key].trim() || null]),
+          ),
         }),
       });
       setOrg(next);
+      setProxyValues({
+        http_proxy: next.http_proxy ?? '',
+        https_proxy: next.https_proxy ?? '',
+        all_proxy: next.all_proxy ?? '',
+        no_proxy: next.no_proxy ?? '',
+      });
+      setProxyDirty(new Set());
       setNotice(t('organization.world.saved'));
     } catch (error) {
       setErrorMessage(resolveError(t, error));
@@ -253,54 +274,28 @@ export default function WorldSettingsPage() {
               />
               {t('settings.useProxy', { defaultValue: 'Route outbound requests through a proxy' })}
             </label>
+            <p className="text-xs text-muted">{t('settings.proxyHint')}</p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium text-ink">
-                  {t('settings.proxyHost', { defaultValue: 'Host' })}
-                </span>
-                <input
-                  value={proxyHost}
-                  disabled={!canManageWorld || !useProxy}
-                  onChange={(e) => setProxyHost(e.target.value)}
-                  className="w-full rounded-lg border border-line px-3 py-2 font-mono text-sm disabled:bg-surface-muted"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium text-ink">
-                  {t('settings.proxyPort', { defaultValue: 'Port' })}
-                </span>
-                <input
-                  value={proxyPort}
-                  disabled={!canManageWorld || !useProxy}
-                  onChange={(e) => setProxyPort(e.target.value)}
-                  inputMode="numeric"
-                  className="w-full rounded-lg border border-line px-3 py-2 font-mono text-sm disabled:bg-surface-muted"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium text-ink">
-                  {t('settings.proxyUsername', { defaultValue: 'Username' })}
-                </span>
-                <input
-                  value={proxyUsername}
-                  disabled={!canManageWorld || !useProxy}
-                  onChange={(e) => setProxyUsername(e.target.value)}
-                  className="w-full rounded-lg border border-line px-3 py-2 text-sm disabled:bg-surface-muted"
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium text-ink">
-                  {t('settings.proxyPassword', { defaultValue: 'Password' })}
-                </span>
-                <input
-                  type="password"
-                  value={proxyPassword}
-                  disabled={!canManageWorld || !useProxy}
-                  onChange={(e) => setProxyPassword(e.target.value)}
-                  autoComplete="off"
-                  className="w-full rounded-lg border border-line px-3 py-2 text-sm disabled:bg-surface-muted"
-                />
-              </label>
+              {PROXY_FIELDS.map((key) => (
+                <label key={key} className="block text-sm">
+                  <span className="mb-1 block font-medium text-ink">{t(PROXY_LABELS[key])}</span>
+                  <input
+                    value={proxyValues[key]}
+                    disabled={!canManageWorld || !useProxy}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      setProxyValues((values) => ({ ...values, [key]: event.target.value }));
+                      setProxyDirty((keys) => new Set([...keys, key]));
+                    }}
+                    className="w-full rounded-lg border border-line px-3 py-2 font-mono text-sm disabled:bg-surface-muted"
+                  />
+                  {key !== 'no_proxy' && org[`has_${key}_credentials`] ? (
+                    <span className="mt-1 block text-xs text-muted">
+                      {t('settings.proxyCredentialsSaved')}
+                    </span>
+                  ) : null}
+                </label>
+              ))}
             </div>
             {notice !== null ? (
               <p role="status" className="text-sm text-emerald-700">
@@ -311,7 +306,15 @@ export default function WorldSettingsPage() {
               <div className="flex justify-end">
                 <button
                   type="button"
-                  disabled={busy || (useProxy && proxyHost.trim().length === 0)}
+                  disabled={
+                    busy ||
+                    (useProxy &&
+                      ![
+                        proxyValues.http_proxy,
+                        proxyValues.https_proxy,
+                        proxyValues.all_proxy,
+                      ].some((value) => value.trim()))
+                  }
                   onClick={() => void handleSaveProxy()}
                   className={cn(
                     'rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-brand-fg',

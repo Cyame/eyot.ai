@@ -15,7 +15,7 @@ from fastapi import APIRouter, Query, status
 from pydantic import BaseModel
 from sqlalchemy import and_, or_, select
 
-from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
+from app.api.deps import DB, CurrentOrg, CurrentUserDep, XOrgIdHeader
 from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.openapi import add_error_responses
 from app.core.org_scope import (
@@ -24,14 +24,13 @@ from app.core.org_scope import (
     validate_scope_fks,
 )
 from app.core.pagination import OffsetPage, paginate_offset
-from app.core.permissions import require_permission, require_super_admin
+from app.core.permissions import require_permission
 from app.core.preset_registry import registry
 from app.models.ai_gene import AiGene
 from app.models.base_class import BaseClass
 from app.models.base_class_provider_default import BaseClassProviderDefault
 from app.models.capability_market import CapabilityMarketEntry
 from app.models.entity import Entity
-from app.models.organization import Organization
 from app.models.organization_provider import OrganizationProvider
 from app.schemas.base_class import (
     BaseClassCreate,
@@ -161,6 +160,7 @@ async def get_provider_default(
     preset_id: str,
     db: DB,
     current_user: CurrentUserDep,
+    org_id: CurrentOrg,
 ) -> BaseClassProviderDefault | None:
     preset = await db.get(BaseClass, preset_id)
     if preset is None or preset.deleted_at is not None:
@@ -172,6 +172,7 @@ async def get_provider_default(
     result = await db.execute(
         select(BaseClassProviderDefault).where(
             BaseClassProviderDefault.base_class_id == preset_id,
+            BaseClassProviderDefault.organization_id == org_id,
             BaseClassProviderDefault.deleted_at.is_(None),
         )
     )
@@ -187,8 +188,9 @@ async def update_provider_default(
     body: BaseClassProviderDefaultUpdate,
     db: DB,
     current_user: CurrentUserDep,
+    org_id: CurrentOrg,
 ) -> BaseClassProviderDefault:
-    require_super_admin(current_user)
+    await require_permission(db, current_user.user_id, "can_manage_organization", organization_id=org_id)
     preset = await db.get(BaseClass, preset_id)
     if preset is None or preset.deleted_at is not None:
         raise NotFoundError(
@@ -199,23 +201,10 @@ async def update_provider_default(
 
     data = body.model_dump(exclude_unset=True)
     if "provider_id" in data and data["provider_id"] is not None:
-        org = await db.execute(
-            select(Organization).where(
-                Organization.slug == "default",
-                Organization.deleted_at.is_(None),
-            )
-        )
-        org_row = org.scalar_one_or_none()
-        if org_row is None:
-            raise NotFoundError(
-                "organization.not_found",
-                "errors.organization.not_found",
-                "Default organization not found",
-            )
         prov = await db.execute(
             select(OrganizationProvider).where(
                 OrganizationProvider.id == data["provider_id"],
-                OrganizationProvider.organization_id == org_row.id,
+                OrganizationProvider.organization_id == org_id,
                 OrganizationProvider.deleted_at.is_(None),
             )
         )
@@ -229,6 +218,7 @@ async def update_provider_default(
     result = await db.execute(
         select(BaseClassProviderDefault).where(
             BaseClassProviderDefault.base_class_id == preset_id,
+            BaseClassProviderDefault.organization_id == org_id,
             BaseClassProviderDefault.deleted_at.is_(None),
         )
     )
@@ -244,9 +234,14 @@ async def update_provider_default(
             "provider_id and model are required",
         )
 
+    from app.services.llm.org_provider import validate_provider
+
+    validate_provider(await db.get(OrganizationProvider, provider_id), org_id, model)
+
     if binding is None:
         binding = BaseClassProviderDefault(
             base_class_id=preset_id,
+            organization_id=org_id,
             provider_id=provider_id,
             model=model,
         )

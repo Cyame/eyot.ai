@@ -23,7 +23,8 @@ export type OrganizationProvider = {
   readonly slug: string;
   readonly request_format: string;
   readonly base_url: string | null;
-  readonly api_key_ref: string;
+  readonly api_key_ref: string | null;
+  readonly has_api_key?: boolean;
   readonly default_model: string;
   readonly models_allowlist: readonly string[] | null;
   readonly model_overrides: Record<string, ModelOverride> | null;
@@ -100,6 +101,7 @@ export type CerebellumDefaults = {
 };
 
 export type BaseClassProviderDefault = {
+  readonly organization_id: string;
   readonly id: string;
   readonly base_class_id: string;
   readonly provider_id: string;

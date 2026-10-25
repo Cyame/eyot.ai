@@ -124,7 +124,8 @@ async def get_model_catalog(
             allow = {str(x) for x in allowlist}
             items = [i for i in items if i.id in allow]
     else:
-        raw_items, error = await fetch_custom_models(provider)
+        organization = await db.get(Organization, provider.organization_id)
+        raw_items, error = await fetch_custom_models(provider, organization=organization)
         degraded = False
         items = [
             CatalogModelOut(

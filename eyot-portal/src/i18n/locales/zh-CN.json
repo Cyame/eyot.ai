@@ -860,6 +860,22 @@
     },
     "fornix": {
       "path_invalid": "文件路径不安全"
+    },
+    "proxy": {
+      "url_invalid": "请使用 HTTP 或 HTTPS 代理 URL",
+      "input_conflict": "请只提交标准代理字段或旧代理字段中的一组",
+      "unconfigured": "启用代理前请填写代理地址"
+    },
+    "llm": {
+      "provider_unconfigured": "请先配置本大陆的模型供应商",
+      "provider_unavailable": "配置的供应商不可用",
+      "credential_ref_invalid": "本大陆未登记该凭据引用",
+      "model_invalid": "配置的模型不可用",
+      "base_url_invalid": "模型接口 URL 无效",
+      "organization_required": "缺少大陆上下文"
+    },
+    "organization_provider": {
+      "value_required": "供应商必填配置不能清空"
     }
   },
   "onboarding": {
@@ -1321,7 +1337,9 @@
       "apiKey": "API Key",
       "baseUrl": "Base URL",
       "verifySsl": "校验 SSL 证书",
-      "fetchModels": "拉取模型列表"
+      "fetchModels": "拉取模型列表",
+      "apiKeySaved": "密钥已设置",
+      "apiKeyMissing": "尚未设置密钥"
     },
     "providers": {
       "title": "大陆智能",
@@ -1618,7 +1636,13 @@
     "proxyHost": "主机",
     "proxyPort": "端口",
     "proxyUsername": "用户名",
-    "proxyPassword": "密码"
+    "proxyPassword": "密码",
+    "httpProxy": "HTTP_PROXY",
+    "httpsProxy": "HTTPS_PROXY",
+    "allProxy": "ALL_PROXY",
+    "noProxy": "NO_PROXY",
+    "proxyCredentialsSaved": "认证已设置；未编辑时保留。替换 URL 时请提供新认证。",
+    "proxyHint": "URL 中的认证只写。清空字段后保存会删除；后台新请求立即生效，已有实例重启后生效。"
   },
   "watchdog": {
     "title": "后台服务不可用",

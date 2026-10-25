@@ -412,8 +412,10 @@ class TestProxyFields:
         assert org["use_proxy"] is True
         assert org["proxy_host"] == "proxy.corp.local"
         assert org["proxy_port"] == 8080
-        assert org["proxy_username"] == "alice"
-        assert org["proxy_password"] == "s3cret"
+        assert org["proxy_username"] is None
+        assert org["proxy_password"] is None
+        assert org["has_proxy_password"] is True
+        assert org["http_proxy"] == "http://proxy.corp.local:8080"
 
         patched = client.patch(
             f"/api/v1/organizations/{org['id']}",
@@ -431,8 +433,10 @@ class TestProxyFields:
             headers=_auth(owner_token),
         )
         assert got.status_code == 200
-        assert got.json()["proxy_username"] == "alice"
-        assert got.json()["proxy_password"] == "s3cret"
+        assert got.json()["proxy_username"] is None
+        assert got.json()["proxy_password"] is None
+        assert got.json()["has_proxy_password"] is True
+        assert got.json()["has_http_proxy_credentials"] is True
 
     def test_defaults_false_and_null(self, client: TestClient) -> None:
         _register(client, "px-admin2", "px-admin2@test.com")

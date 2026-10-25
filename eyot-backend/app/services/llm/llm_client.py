@@ -16,20 +16,22 @@ import os
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
-import httpx
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
+
+from app.core.errors import ValidationError
+from app.core.redaction import redact
+from app.services.llm.egress import ProxyPolicy
+from app.services.llm.egress import http_client as tenant_http_client
 
 logger = logging.getLogger(__name__)
 
 
-class LLMError(Exception):
+class LLMError(ValidationError):
     """Unified LLM error wrapping openai.APIError / anthropic.APIError."""
 
     def __init__(self, message_key: str, message: str):
-        super().__init__(message)
-        self.message_key = message_key
-        self.message = message
+        super().__init__(message_key.removeprefix("errors."), message_key, message)
 
 
 class LLMResponse:
@@ -87,34 +89,33 @@ class LLMClient:
         *,
         verify_ssl: bool = True,
         request_format: str | None = None,
+        proxy_policy: ProxyPolicy | None = None,
     ):
         self.provider_type = provider_type
         self.api_key = api_key
         self.base_url = base_url
         self.default_model = default_model
         self.verify_ssl = verify_ssl
-        self.request_format = request_format or _LEGACY_TO_FORMAT.get(
-            provider_type, "completion"
-        )
+        self.proxy_policy = proxy_policy or ProxyPolicy()
+        self.request_format = request_format or _LEGACY_TO_FORMAT.get(provider_type, "completion")
 
         self._openai: AsyncOpenAI | None = None
         self._anthropic: AsyncAnthropic | None = None
 
         if self.request_format in ("completion", "response"):
-            http_client = httpx.AsyncClient(verify=verify_ssl)
+            http_client = tenant_http_client(policy=self.proxy_policy, verify=verify_ssl, timeout=60.0)
             self._openai = AsyncOpenAI(
                 api_key=api_key,
-                base_url=base_url,
+                base_url=base_url or "https://api.openai.com/v1",
                 http_client=http_client,
             )
         elif self.request_format == "anthropic":
-            http_client = httpx.AsyncClient(verify=verify_ssl)
+            http_client = tenant_http_client(policy=self.proxy_policy, verify=verify_ssl, timeout=60.0)
             kwargs: dict[str, Any] = {
                 "api_key": api_key,
                 "http_client": http_client,
             }
-            if base_url:
-                kwargs["base_url"] = base_url
+            kwargs["base_url"] = base_url or "https://api.anthropic.com"
             self._anthropic = AsyncAnthropic(**kwargs)
         elif self.request_format == "gemini":
             pass  # httpx used per-call
@@ -136,28 +137,26 @@ class LLMClient:
         model = model or self.default_model
         try:
             if self.request_format == "anthropic":
-                return await self._complete_anthropic(
-                    messages, max_tokens, temperature, model
-                )
+                return await self._complete_anthropic(messages, max_tokens, temperature, model)
             if self.request_format == "response":
-                return await self._complete_openai_responses(
-                    messages, max_tokens, temperature, model
-                )
+                return await self._complete_openai_responses(messages, max_tokens, temperature, model)
             if self.request_format == "gemini":
-                return await self._complete_gemini(
-                    messages, max_tokens, temperature, model
-                )
-            return await self._complete_openai_chat(
-                messages, max_tokens, temperature, model
-            )
+                return await self._complete_gemini(messages, max_tokens, temperature, model)
+            return await self._complete_openai_chat(messages, max_tokens, temperature, model)
         except LLMError:
             raise
         except Exception as e:
-            logger.exception(
+            logger.error(
                 "LLM call failed",
-                extra={"provider": self.provider_type, "model": model},
+                extra={"provider": self.provider_type, "model": model, "error_type": type(e).__name__},
             )
-            raise LLMError("errors.llm.call_failed", str(e)) from e
+            raise LLMError("errors.llm.call_failed", redact(str(e)).replace(self.api_key, "***")) from None
+
+    async def aclose(self) -> None:
+        if self._openai is not None:
+            await self._openai.close()
+        if self._anthropic is not None:
+            await self._anthropic.close()
 
     async def stream(
         self,
@@ -171,9 +170,7 @@ class LLMClient:
         model = model or self.default_model
         try:
             if self.request_format == "completion" and self._openai is not None:
-                async for chunk in self._stream_openai_chat(
-                    messages, max_tokens, temperature, model
-                ):
+                async for chunk in self._stream_openai_chat(messages, max_tokens, temperature, model):
                     yield chunk
                 return
             # Fallback: single-shot complete → one chunk
@@ -194,7 +191,7 @@ class LLMClient:
                 "LLM stream failed",
                 extra={"provider": self.provider_type, "model": model},
             )
-            raise LLMError("errors.llm.call_failed", str(e)) from e
+            raise LLMError("errors.llm.call_failed", redact(str(e)).replace(self.api_key, "***")) from e
 
     async def _stream_openai_chat(
         self, messages, max_tokens, temperature, model
@@ -301,9 +298,7 @@ class LLMClient:
             else:
                 contents.append({"role": "user", "parts": [{"text": text}]})
 
-        base = (self.base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip(
-            "/"
-        )
+        base = (self.base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
         url = f"{base}/models/{model}:generateContent"
         body: dict[str, Any] = {
             "contents": contents,
@@ -315,7 +310,7 @@ class LLMClient:
         if system_parts:
             body["systemInstruction"] = {"parts": [{"text": "\n".join(system_parts)}]}
 
-        async with httpx.AsyncClient(verify=self.verify_ssl, timeout=60.0) as client:
+        async with tenant_http_client(policy=self.proxy_policy, verify=self.verify_ssl, timeout=60.0) as client:
             resp = await client.post(
                 url,
                 params={"key": self.api_key},
@@ -324,7 +319,7 @@ class LLMClient:
             if resp.status_code >= 400:
                 raise LLMError(
                     "errors.llm.call_failed",
-                    f"Gemini HTTP {resp.status_code}: {resp.text[:500]}",
+                    f"Gemini HTTP {resp.status_code}",
                 )
             data = resp.json()
 

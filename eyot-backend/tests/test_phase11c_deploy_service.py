@@ -27,6 +27,13 @@ from app.services.deploy_service import (
     precheck,
 )
 
+
+@pytest.fixture(autouse=True)
+def isolated_deploy_model(monkeypatch):
+    # K8s/identity pipeline units supply a resolved model; strict ownership has dedicated integration coverage.
+    monkeypatch.setattr("app.services.llm.instance_pi_env.resolve_pi_env_for_instance", AsyncMock(return_value={}))
+
+
 # ── 1. precheck passes for a fresh name ────────────────────────────
 
 

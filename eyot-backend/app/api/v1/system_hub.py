@@ -133,6 +133,7 @@ async def generate_description(
     result = await db.execute(
         select(OrganizationProvider).where(
             OrganizationProvider.id == org.system_hub_provider_id,
+            OrganizationProvider.organization_id == org.id,
             OrganizationProvider.deleted_at.is_(None),
             OrganizationProvider.enabled.is_(True),
         )
@@ -158,7 +159,7 @@ async def generate_description(
 
     try:
         client = build_llm_client_from_org_provider(
-            provider, model=org.system_hub_model
+            provider, model=org.system_hub_model, organization=org
         )
         resp = await client.complete(
             [

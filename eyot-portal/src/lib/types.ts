@@ -512,6 +512,14 @@ export type Organization = {
   readonly proxy_port: number | null;
   readonly proxy_username: string | null;
   readonly proxy_password: string | null;
+  readonly http_proxy?: string | null;
+  readonly https_proxy?: string | null;
+  readonly all_proxy?: string | null;
+  readonly no_proxy?: string | null;
+  readonly has_http_proxy_credentials?: boolean;
+  readonly has_https_proxy_credentials?: boolean;
+  readonly has_all_proxy_credentials?: boolean;
+  readonly has_proxy_password?: boolean;
   readonly created_at: string;
   readonly updated_at: string | null;
 };

@@ -5,6 +5,7 @@
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { buildPiEnvironment, materializeProvider, safeDiagnostic, sanitizeEvent } from "./provider-runtime.js";
 
 export type PiEvent = Record<string, unknown> & { type?: string };
 
@@ -19,6 +20,8 @@ export interface PiRpcOptions {
 export class PiRpc extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null;
   private buffer = "";
+  private stderrBuffer = "";
+  private environment: NodeJS.ProcessEnv = {};
   private readonly opts: PiRpcOptions;
   private readonly log: (msg: string, ...args: unknown[]) => void;
   private started = false;
@@ -31,14 +34,17 @@ export class PiRpc extends EventEmitter {
 
   start(): void {
     if (this.started) return;
+    const environment = buildPiEnvironment({ ...process.env, ...this.opts.env });
+    this.environment = environment;
+    materializeProvider(environment);
     this.started = true;
     const bin = this.opts.piBin ?? process.env.PI_BIN ?? "pi";
     const args = ["--mode", "rpc", "--no-session", ...(this.opts.extraArgs ?? [])];
-    const model = process.env.PI_MODEL?.trim();
+    const model = environment.PI_MODEL?.trim();
     if (model) {
       args.push("--model", model);
     }
-    const provider = process.env.PI_PROVIDER?.trim();
+    const provider = environment.PI_PROVIDER?.trim();
     if (provider) {
       args.push("--provider", provider);
     }
@@ -46,7 +52,7 @@ export class PiRpc extends EventEmitter {
     this.log("spawn", bin, args.join(" "));
     this.child = spawn(bin, args, {
       cwd: this.opts.cwd,
-      env: { ...process.env, ...this.opts.env },
+      env: environment,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -55,9 +61,15 @@ export class PiRpc extends EventEmitter {
       this.drain();
     });
     this.child.stderr.on("data", (chunk: Buffer) => {
-      this.log("stderr", chunk.toString("utf8").trim());
+      this.stderrBuffer += chunk.toString("utf8");
+      const lines = this.stderrBuffer.split("\n");
+      this.stderrBuffer = lines.pop() || "";
+      for (const line of lines) this.log("stderr", safeDiagnostic(line, environment));
+      if (this.stderrBuffer.length > 65536) this.stderrBuffer = "stderr_line_too_long";
     });
     this.child.on("exit", (code, signal) => {
+      if (this.stderrBuffer) this.log("stderr", safeDiagnostic(this.stderrBuffer, environment));
+      this.stderrBuffer = "";
       this.log("exit", code, signal);
       this.child = null;
       this.started = false;
@@ -79,9 +91,9 @@ export class PiRpc extends EventEmitter {
       if (!line.trim()) continue;
       try {
         const evt = JSON.parse(line) as PiEvent;
-        this.emit("event", evt);
+        this.emit("event", sanitizeEvent(evt, this.environment));
       } catch (err) {
-        this.log("bad jsonl", line.slice(0, 200), err);
+        this.log("bad jsonl", safeDiagnostic(String(err)));
       }
     }
   }

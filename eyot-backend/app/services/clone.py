@@ -30,7 +30,7 @@ import uuid
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.event_types import (
     BASE_CLASS_CLONED,
     ENTITY_CLONED,
@@ -191,6 +191,8 @@ async def clone_organization(db: AsyncSession, *, source_id: str, actor_user_id:
                            description=source.description, use_proxy=source.use_proxy,
                            proxy_host=source.proxy_host, proxy_port=source.proxy_port,
                            proxy_username=source.proxy_username, proxy_password=source.proxy_password,
+                           http_proxy=source.http_proxy, https_proxy=source.https_proxy,
+                           all_proxy=source.all_proxy, no_proxy=source.no_proxy,
                            system_hub_model=source.system_hub_model,
                            cerebellum_default_model=source.cerebellum_default_model)
     db.add(new_org)
@@ -207,7 +209,13 @@ async def clone_organization(db: AsyncSession, *, source_id: str, actor_user_id:
     if bound_provider_ids:
         source_providers = (await db.execute(select(OrganizationProvider).where(
             OrganizationProvider.id.in_(bound_provider_ids),
+            OrganizationProvider.organization_id == source.id,
             OrganizationProvider.deleted_at.is_(None)))).scalars().all()
+        if {provider.id for provider in source_providers} != bound_provider_ids:
+            raise ValidationError(
+                "clone.provider_unavailable", "errors.clone.provider_unavailable",
+                "Source organization contains an unavailable provider binding",
+            )
         for prov in source_providers:
             new_prov = OrganizationProvider(
                 organization_id=new_org.id, origin=prov.origin,

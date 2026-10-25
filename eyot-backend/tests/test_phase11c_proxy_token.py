@@ -15,6 +15,8 @@ Two tests pin the seam:
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
@@ -24,6 +26,13 @@ from app.core.events import emit
 from app.core.harness_supervisor import supervisor
 from app.models.deploy_record import DeployRecord
 from app.services.deploy_service import deploy_instance
+
+
+@pytest.fixture(autouse=True)
+def isolated_deploy_model(monkeypatch):
+    # K8s/identity pipeline units supply a resolved model; strict ownership has dedicated integration coverage.
+    monkeypatch.setattr("app.services.llm.instance_pi_env.resolve_pi_env_for_instance", AsyncMock(return_value={}))
+
 
 # ── shared fixtures ────────────────────────────────────────────────────────
 

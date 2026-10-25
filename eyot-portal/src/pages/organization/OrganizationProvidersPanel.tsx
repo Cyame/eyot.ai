@@ -313,6 +313,13 @@ export function OrganizationProvidersPanel({ canWrite, orgId }: ProvidersPanelPr
                     <tr key={provider.id} className="border-b border-line-subtle last:border-0">
                       <td className="px-4 py-3">
                         <p className="font-medium text-ink">{provider.name}</p>
+                        <p className="mt-1 text-xs text-muted">
+                          {t(
+                            (provider.has_api_key ?? Boolean(provider.api_key_ref))
+                              ? 'organization.fields.apiKeySaved'
+                              : 'organization.fields.apiKeyMissing',
+                          )}
+                        </p>
                         <p className="font-mono text-xs text-muted">{provider.slug}</p>
                       </td>
                       <td className="px-4 py-3 text-muted">

@@ -37,6 +37,7 @@ async def test_offline_stream_done_keeps_finish_reason(
     async def noop(*_a, **_k):
         return None
 
+    monkeypatch.setattr("app.services.llm.instance_pi_env.build_instance_llm_client", noop)
     monkeypatch.setattr("app.core.composer_turns.emit", noop)
     monkeypatch.setattr("app.core.composer_turns._persist_chat_event", noop)
 

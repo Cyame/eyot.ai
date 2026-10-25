@@ -160,7 +160,10 @@ async def compose_system_prompt_with_world_hub(
         provider, model = await resolve_provider_for_instance(db, instance_id)
         if provider is None:
             return scaffold
-        client = build_llm_client_from_org_provider(provider, model=model)
+        from app.models.organization import Organization
+
+        organization = await db.get(Organization, provider.organization_id)
+        client = build_llm_client_from_org_provider(provider, model=model, organization=organization)
         user_content = (
             f"{_COMPOSE_INSTRUCTIONS}\n\n"
             f"## 素材\n\n{scaffold}\n\n"

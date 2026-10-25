@@ -123,7 +123,8 @@ async def test_deleted_identity_ancestor_revokes_http(client, identities, sessio
     assert response.status_code == 401, response.text
 
 
-async def test_redeploy_rotates_token_and_closes_old_tunnel(identities, session):
+async def test_redeploy_rotates_token_and_closes_old_tunnel(identities, session, monkeypatch):
+    monkeypatch.setattr("app.services.llm.instance_pi_env.resolve_pi_env_for_instance", AsyncMock(return_value={}))
     inst = identities[0]
     old = inst.proxy_token
     websocket = MagicMock(client_state=WebSocketState.CONNECTED, close=AsyncMock())

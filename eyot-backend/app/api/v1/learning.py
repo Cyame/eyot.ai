@@ -401,12 +401,14 @@ async def distill_entity(
                     entity_id, request=body, session=db
                 )
             else:
+                from app.models.organization import Organization
                 from app.services.llm.org_provider import (
                     build_llm_client_from_org_provider,
                 )
 
+                organization = await db.get(Organization, provider.organization_id)
                 llm_client = build_llm_client_from_org_provider(
-                    provider, model=model
+                    provider, model=model, organization=organization
                 )
                 manifest = await LLMDistiller(llm_client).distill(
                     entity_id, session=db

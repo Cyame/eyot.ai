@@ -9,6 +9,7 @@ import { PiRpc } from "./pi-rpc.js";
 import type { TunnelMessage } from "./protocol.js";
 import { TunnelClient } from "./tunnel-client.js";
 import { materializeAgentBundle } from "./workspace-bootstrap.js";
+import { safeDiagnostic } from "./provider-runtime.js";
 
 function requireEnv(name: string): string {
   const v = process.env[name]?.trim();
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
   const workspace = process.env.EYOT_WORKSPACE_PATH?.trim() || "/data";
   const healthPort = Number(process.env.EYOT_HOST_PORT || "8080");
 
-  console.log("[host] starting", { instanceId, apiUrl, workspace });
+  console.log("[host] starting", { instanceId, apiUrl: safeDiagnostic(apiUrl), workspace });
 
   materializeAgentBundle(workspace, (m, ...a) => console.log(`[host] ${m}`, ...a));
 

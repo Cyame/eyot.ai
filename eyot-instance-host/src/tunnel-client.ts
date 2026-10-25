@@ -1,7 +1,10 @@
 /** Outbound WebSocket Tunnel client with exponential backoff reconnect. */
 
 import WebSocket from "ws";
+import { Agent as HttpAgent } from "node:http";
+import { Agent as HttpsAgent } from "node:https";
 import { deriveTunnelUrl, makeMessage, type TunnelMessage } from "./protocol.js";
+import { safeDiagnostic } from "./provider-runtime.js";
 
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
@@ -66,8 +69,10 @@ export class TunnelClient {
   private connect(): void {
     if (this.stopped) return;
     const url = deriveTunnelUrl(this.opts.apiUrl, this.opts.tunnelUrlOverride);
-    this.log("connecting", url);
-    const ws = new WebSocket(url);
+    this.log("connecting", safeDiagnostic(url));
+    // Internal Backend traffic always uses a direct agent, independently of pi egress.
+    const agent = url.startsWith("wss:") ? new HttpsAgent() : new HttpAgent();
+    const ws = new WebSocket(url, { agent });
     this.ws = ws;
 
     ws.on("open", () => {
@@ -85,6 +90,7 @@ export class TunnelClient {
     });
 
     ws.on("close", (code, reason) => {
+      agent.destroy();
       this.log("closed", code, reason.toString());
       this.ws = null;
       this.scheduleReconnect();
@@ -100,7 +106,7 @@ export class TunnelClient {
     try {
       msg = JSON.parse(raw) as TunnelMessage;
     } catch {
-      this.log("bad json", raw.slice(0, 200));
+      this.log("bad json");
       return;
     }
 

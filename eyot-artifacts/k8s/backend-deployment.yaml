@@ -56,6 +56,16 @@ spec:
                   name: eyot-backend-secrets
                   key: EYOT_INSTANCE_IMAGE_PULL_POLICY
                   optional: true
+            - name: PROVIDER_CREDENTIAL_REFS
+              valueFrom:
+                secretKeyRef:
+                  name: eyot-backend-secrets
+                  key: PROVIDER_CREDENTIAL_REFS
+                  optional: true
+          envFrom:
+            - secretRef:
+                name: eyot-provider-credentials
+                optional: true
           readinessProbe:
             httpGet:
               path: /health

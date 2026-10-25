@@ -139,6 +139,16 @@ EYOT_K8S_DISABLED="${EYOT_K8S_DISABLED:-false}"
 # v5.1 G8: registry images may be updated in place, so instance pods must
 # always re-pull (Never was the old shared-daemon assumption).
 EYOT_INSTANCE_IMAGE_PULL_POLICY="${EYOT_INSTANCE_IMAGE_PULL_POLICY:-Always}"
+# Platform-only credential registry. Preserve it across idempotent deploys.
+PROVIDER_CREDENTIAL_REFS_VALUE="${PROVIDER_CREDENTIAL_REFS:-}"
+if [[ -z "$PROVIDER_CREDENTIAL_REFS_VALUE" ]]; then
+  PROVIDER_CREDENTIAL_REFS_VALUE="$(kubectl get secret eyot-backend-secrets -n "$NS" \
+    -o jsonpath='{.data.PROVIDER_CREDENTIAL_REFS}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+fi
+if [[ -z "$PROVIDER_CREDENTIAL_REFS_VALUE" ]]; then
+  PROVIDER_CREDENTIAL_REFS_VALUE='{}'
+fi
+
 apply_secret() {
   local name="$1"; shift
   kubectl create secret generic "$name" -n "$NS" "$@" \
@@ -175,7 +185,8 @@ apply_secret eyot-backend-secrets \
   --from-literal=JWT_SECRET="$JWT_SECRET" \
   --from-literal=ENCRYPTION_KEY="$ENCRYPTION_KEY" \
   --from-literal=EYOT_K8S_DISABLED="$EYOT_K8S_DISABLED" \
-  --from-literal=EYOT_INSTANCE_IMAGE_PULL_POLICY="$EYOT_INSTANCE_IMAGE_PULL_POLICY"
+  --from-literal=EYOT_INSTANCE_IMAGE_PULL_POLICY="$EYOT_INSTANCE_IMAGE_PULL_POLICY" \
+  --from-literal=PROVIDER_CREDENTIAL_REFS="$PROVIDER_CREDENTIAL_REFS_VALUE"
 
 log "Applying backend RBAC + backend and portal manifests"
 kubectl apply -f "$MANIFEST_DIR/backend-rbac.yaml"

@@ -22,7 +22,7 @@ from app.core.event_types import (
     HARNESS_CONTROL_SENT,
 )
 from app.core.events import emit
-from app.services.llm.llm_client import LLMClient, LLMError, TokenChunk
+from app.services.llm.llm_client import LLMError, TokenChunk
 
 logger = logging.getLogger(__name__)
 
@@ -244,7 +244,7 @@ async def _run_stream_turn(state: ComposerTurnState) -> None:
     """Backend-side LLM stream (HTTP Transport path); emits Tunnel-shaped events."""
     user_content = state.text.strip() or "(empty)"
     try:
-        async for chunk in _iter_tokens(user_content):
+        async for chunk in _iter_tokens(user_content, instance_id=state.instance_id):
             if chunk.token:
                 state.reply_text += chunk.token
                 frame = {
@@ -346,28 +346,22 @@ async def _finalize_assistant_message(
         )
 
 
-async def _iter_tokens(user_content: str):
-    """Yield TokenChunks from real LLM or deterministic stub (no API key)."""
-    import os
+async def _iter_tokens(user_content: str, *, instance_id: str | None = None):
+    """Use only this instance's organization provider; an unconfigured demo stays a stub."""
+    from app.core.db import get_session_factory
+    from app.services.llm.instance_pi_env import build_instance_llm_client
 
-    api_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
-    if not api_key or api_key == "stub":
-        reply = f"[stub] {user_content}"
-        # Word-ish chunks so Composer can demonstrate streaming without a key.
-        parts = reply.split(" ")
-        for i, part in enumerate(parts):
-            token = part if i == 0 else f" {part}"
-            yield TokenChunk(token=token, finish_reason=None)
+    client = None
+    if instance_id is not None:
+        async with get_session_factory()() as db:
+            client = await build_instance_llm_client(db, instance_id)
+    if client is None:
+        parts = f"[stub] {user_content}".split(" ")
+        for index, part in enumerate(parts):
+            yield TokenChunk(token=part if index == 0 else f" {part}", finish_reason=None)
             await asyncio.sleep(0.03)
         yield TokenChunk(token="", finish_reason="stop")
         return
-
-    client = LLMClient(
-        provider_type="openai-compatible",
-        api_key=api_key,
-        base_url=os.environ.get("OPENAI_BASE_URL"),
-        default_model=os.environ.get("EYOT_DEFAULT_MODEL", "gpt-4o-mini"),
-    )
     messages = [{"role": "user", "content": user_content}]
     async for chunk in client.stream(messages):
         yield chunk

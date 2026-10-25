@@ -10,16 +10,21 @@ from app.models.base import BaseModel
 
 
 class BaseClassProviderDefault(BaseModel, Base):
-    """One default binding per BaseClass (provider_id + model)."""
+    """One default binding per organization and BaseClass."""
 
     __tablename__ = "base_class_provider_defaults"
     __table_args__ = (
         Index(
-            "uq_base_class_provider_defaults_base_class",
+            "uq_base_class_provider_defaults_org_base_class",
+            "organization_id",
             "base_class_id",
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
+    )
+
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id"), nullable=False
     )
 
     base_class_id: Mapped[str] = mapped_column(

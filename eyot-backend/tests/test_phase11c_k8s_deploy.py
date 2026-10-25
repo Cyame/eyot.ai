@@ -25,6 +25,11 @@ from app.services.deploy_service import deploy_instance, execute_deploy_pipeline
 from app.services.k8s.event_bus import SSEEvent
 from tests.instance_auth import instance_headers
 
+
+@pytest.fixture(autouse=True)
+def isolated_deploy_model(monkeypatch):
+    # K8s/identity pipeline units supply a resolved model; strict ownership has dedicated integration coverage.
+    monkeypatch.setattr("app.services.llm.instance_pi_env.resolve_pi_env_for_instance", AsyncMock(return_value={}))
 _TEST_TOKEN = "p11c-integration-token"
 
 

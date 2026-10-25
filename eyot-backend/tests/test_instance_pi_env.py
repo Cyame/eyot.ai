@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
+
 from app.models.organization_provider import OrganizationProvider
 from app.services.llm.instance_pi_env import provider_to_pi_env, redact_env_for_snapshot
 
 
-def test_deepseek_maps_to_deepseek_api_key() -> None:
+def test_custom_catalog_provider_maps_to_native_pi_configuration() -> None:
     provider = OrganizationProvider(
         organization_id="org",
+        enabled=True,
+        verify_ssl=True,
         origin="catalog",
         catalog_provider_id="deepseek",
         name="DeepSeek",
@@ -19,11 +23,13 @@ def test_deepseek_maps_to_deepseek_api_key() -> None:
         default_model="deepseek-v4-flash",
     )
     env = provider_to_pi_env(provider)
-    assert env["DEEPSEEK_API_KEY"] == "sk-test-deepseek-key"
-    assert env["OPENAI_API_KEY"] == "sk-test-deepseek-key"
-    assert env["OPENAI_BASE_URL"] == "https://api.deepseek.com"
-    assert env["PI_MODEL"] == "deepseek/deepseek-v4-flash"
-    assert env["PI_PROVIDER"] == "deepseek"
+    assert env["EYOT_PROVIDER_API_KEY"] == "sk-test-deepseek-key"
+    assert "OPENAI_API_KEY" not in env
+    assert env["PI_MODEL"] == "deepseek-v4-flash"
+    native = json.loads(env["EYOT_PI_MODELS_JSON"])["providers"][env["PI_PROVIDER"]]
+    assert native["baseUrl"] == "https://api.deepseek.com"
+    assert native["apiKey"] == "$EYOT_PROVIDER_API_KEY"
+    assert native["api"] == "openai-completions"
 
 
 def test_redact_env_hides_keys() -> None:

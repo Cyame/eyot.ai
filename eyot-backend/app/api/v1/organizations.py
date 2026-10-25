@@ -78,6 +78,7 @@ from app.schemas.organization import (
     SystemHubOut,
     SystemHubUpdate,
 )
+from app.services.llm.egress import ProxyPolicy, normalize_proxy_patch
 from app.services.llm.llm_client import LLMError
 from app.services.llm.model_catalog import model_catalog
 from app.services.llm.org_provider import (
@@ -123,23 +124,13 @@ async def create_organization(
             f"Organization slug '{body.slug}' is already taken",
         )
 
-    org = Organization(
-        slug=body.slug,
-        name=body.name,
-        description=body.description,
-        use_proxy=body.use_proxy,
-        proxy_host=body.proxy_host,
-        proxy_port=body.proxy_port,
-        proxy_username=body.proxy_username,
-        proxy_password=body.proxy_password,
-    )
+    org = Organization(**normalize_proxy_patch(body.model_dump(exclude_unset=True)))
+    ProxyPolicy.from_organization(org)
     db.add(org)
     await db.flush()
 
     await ensure_atom_genes(db)
-    contract = await ensure_org_contract(
-        db, organization_id=org.id, user_id=current_user.user_id
-    )
+    contract = await ensure_org_contract(db, organization_id=org.id, user_id=current_user.user_id)
     await grant_atoms(db, contract.id, ORG_OWNER_ATOMS)
 
     await db.commit()
@@ -236,18 +227,23 @@ async def update_default_organization(
     require_super_admin(current_user)
     org = await _get_default_org(db)
     _apply_org_slug_guards(org, body)
-    if (
-        "slug" in body.model_fields_set
-        and body.slug is not None
-        and body.slug != org.slug
-    ):
+    if "slug" in body.model_fields_set and body.slug is not None and body.slug != org.slug:
         await _ensure_org_slug_unique(db, org, body.slug)
-    patch_data = body.model_dump(exclude_unset=True)
+    patch_data = normalize_proxy_patch(body.model_dump(exclude_unset=True), org)
     # Explicit null slug is a no-op (NOT NULL column; never setattr None).
     if "slug" in patch_data and patch_data["slug"] is None:
         del patch_data["slug"]
     for field, value in patch_data.items():
         setattr(org, field, value)
+    ProxyPolicy.from_organization(org)
+    from app.services.llm.org_provider import validate_provider
+
+    for provider_id, model in [
+        (org.system_hub_provider_id, org.system_hub_model),
+        (org.cerebellum_default_provider_id, org.cerebellum_default_model),
+    ]:
+        if provider_id is not None:
+            validate_provider(await db.get(OrganizationProvider, provider_id), org.id, model)
     await db.commit()
     await db.refresh(org)
     return org
@@ -272,9 +268,7 @@ async def _list_providers(
     return list(result.scalars().all())
 
 
-async def _create_provider(
-    db: DB, org: Organization, body: OrganizationProviderCreate
-) -> OrganizationProvider:
+async def _create_provider(db: DB, org: Organization, body: OrganizationProviderCreate) -> OrganizationProvider:
     if body.origin == ProviderOrigin.catalog:
         assert body.catalog_provider_id is not None
         existing = await db.execute(
@@ -300,9 +294,7 @@ async def _create_provider(
                 f"Catalog provider '{body.catalog_provider_id}' not found",
             )
 
-        models, _ = await model_catalog.list_models_for_catalog_provider(
-            body.catalog_provider_id
-        )
+        models, _ = await model_catalog.list_models_for_catalog_provider(body.catalog_provider_id)
         default_model = body.default_model
         if not default_model:
             default_model = models[0].id if models else "gpt-4o-mini"
@@ -314,11 +306,7 @@ async def _create_provider(
 
         name = body.name or catalog_entry.name
         slug = body.slug or slugify(body.catalog_provider_id)
-        request_format = (
-            body.request_format.value
-            if body.request_format
-            else catalog_entry.inferred_request_format
-        )
+        request_format = body.request_format.value if body.request_format else catalog_entry.inferred_request_format
         base_url = body.base_url if body.base_url is not None else catalog_entry.api
 
         row = OrganizationProvider(
@@ -372,6 +360,10 @@ async def _create_provider(
             enabled=body.enabled,
         )
 
+    from app.services.llm.org_provider import validate_provider
+
+    if row.enabled:
+        validate_provider(row, org.id)
     db.add(row)
     await db.commit()
     await db.refresh(row)
@@ -387,8 +379,29 @@ async def _update_provider(
         data["request_format"] = data["request_format"].value
     if "models_endpoint_mode" in data and data["models_endpoint_mode"] is not None:
         data["models_endpoint_mode"] = data["models_endpoint_mode"].value
+    required = {
+        "name",
+        "request_format",
+        "api_key_ref",
+        "default_model",
+        "verify_ssl",
+        "models_endpoint_mode",
+        "enabled",
+    }
+    if any(key in data and data[key] is None for key in required):
+        raise ValidationError(
+            "organization_provider.value_required",
+            "errors.organization_provider.value_required",
+            "Required provider values cannot be null",
+        )
+    if "api_key_ref" in data and not data["api_key_ref"]:
+        raise ValidationError("llm.api_key_missing", "errors.llm.api_key_missing", "API key cannot be empty")
     for field, value in data.items():
         setattr(row, field, value)
+    from app.services.llm.org_provider import validate_provider
+
+    if row.enabled:
+        validate_provider(row, org.id)
     await db.commit()
     await db.refresh(row)
     return row
@@ -400,19 +413,16 @@ async def _delete_provider(db: DB, org: Organization, provider_id: str) -> None:
     await db.commit()
 
 
-async def _preview_provider_models(
-    db: DB, body: PreviewModelsRequest
-) -> CatalogModelsOut:
+async def _preview_provider_models(db: DB, body: PreviewModelsRequest, org: Organization) -> CatalogModelsOut:
     """Call the provider /models endpoint (or models.dev for catalog) before save."""
     if body.catalog_provider_id and not body.base_url:
-        models, degraded = await model_catalog.list_models_for_catalog_provider(
-            body.catalog_provider_id
-        )
+        models, degraded = await model_catalog.list_models_for_catalog_provider(body.catalog_provider_id)
         # Prefer live /models when api + key are available.
         entry = await model_catalog.get_provider(body.catalog_provider_id)
         live_base = entry.api if entry is not None else None
         if live_base and body.api_key_ref:
             live_items, live_err = await fetch_models_from_endpoint(
+                organization=org,
                 api_key_ref=body.api_key_ref,
                 base_url=live_base,
                 request_format=(
@@ -452,6 +462,7 @@ async def _preview_provider_models(
         )
 
     raw_items, error = await fetch_models_from_endpoint(
+        organization=org,
         api_key_ref=body.api_key_ref,
         base_url=body.base_url,
         request_format=body.request_format.value,
@@ -473,9 +484,7 @@ async def _preview_provider_models(
     )
 
 
-async def _refresh_provider_models(
-    db: DB, org: Organization, provider_id: str
-) -> CatalogModelsOut:
+async def _refresh_provider_models(db: DB, org: Organization, provider_id: str) -> CatalogModelsOut:
     """Re-fetch models and persist ids onto models_allowlist."""
     row = await _get_provider(db, org.id, provider_id)
 
@@ -486,7 +495,7 @@ async def _refresh_provider_models(
     if row.origin == "catalog" and row.catalog_provider_id:
         # Prefer live /models when base_url + key work; else models.dev cache.
         if row.base_url:
-            raw_items, error = await fetch_custom_models(row)
+            raw_items, error = await fetch_custom_models(row, organization=org)
             if raw_items and not error:
                 items = [
                     CatalogModelOut(
@@ -498,9 +507,7 @@ async def _refresh_provider_models(
                     for i in raw_items
                 ]
         if not items:
-            models, degraded = await model_catalog.list_models_for_catalog_provider(
-                row.catalog_provider_id
-            )
+            models, degraded = await model_catalog.list_models_for_catalog_provider(row.catalog_provider_id)
             items = [
                 CatalogModelOut(
                     id=m.id,
@@ -512,7 +519,7 @@ async def _refresh_provider_models(
             ]
             error = None
     else:
-        raw_items, error = await fetch_custom_models(row)
+        raw_items, error = await fetch_custom_models(row, organization=org)
         items = [
             CatalogModelOut(
                 id=i["id"],
@@ -538,13 +545,11 @@ async def _refresh_provider_models(
     )
 
 
-async def _test_provider(
-    db: DB, org: Organization, provider_id: str
-) -> ProviderTestOut:
+async def _test_provider(db: DB, org: Organization, provider_id: str) -> ProviderTestOut:
     row = await _get_provider(db, org.id, provider_id)
     started = time.monotonic()
     try:
-        client = build_llm_client_from_org_provider(row)
+        client = build_llm_client_from_org_provider(row, organization=org)
         resp = await client.complete(
             [{"role": "user", "content": "ping"}],
             max_tokens=8,
@@ -571,10 +576,11 @@ async def _test_provider(
         return ProviderTestOut(status="error", detail=detail)
 
 
-async def _set_default(
-    db: DB, org: Organization, provider_id: str, body: SetDefaultRequest
-) -> SetDefaultOut:
+async def _set_default(db: DB, org: Organization, provider_id: str, body: SetDefaultRequest) -> SetDefaultOut:
     row = await _get_provider(db, org.id, provider_id)
+    from app.services.llm.org_provider import validate_provider
+
+    validate_provider(row, org.id, body.model)
 
     if body.target == SetDefaultTarget.system_hub:
         org.system_hub_provider_id = row.id
@@ -613,6 +619,7 @@ async def _set_default(
             )
         existing = await db.execute(
             select(BaseClassProviderDefault).where(
+                BaseClassProviderDefault.organization_id == org.id,
                 BaseClassProviderDefault.base_class_id == bc_id,
                 BaseClassProviderDefault.deleted_at.is_(None),
             )
@@ -621,6 +628,7 @@ async def _set_default(
         if binding is None:
             db.add(
                 BaseClassProviderDefault(
+                    organization_id=org.id,
                     base_class_id=bc_id,
                     provider_id=row.id,
                     model=body.model,
@@ -646,9 +654,7 @@ def _system_hub_out(org: Organization) -> SystemHubOut:
     )
 
 
-async def _update_system_hub(
-    db: DB, org: Organization, body: SystemHubUpdate
-) -> SystemHubOut:
+async def _update_system_hub(db: DB, org: Organization, body: SystemHubUpdate) -> SystemHubOut:
     data = body.model_dump(exclude_unset=True)
     if "provider_id" in data:
         pid = data["provider_id"]
@@ -657,6 +663,10 @@ async def _update_system_hub(
         org.system_hub_provider_id = pid
     if "model" in data:
         org.system_hub_model = data["model"]
+    if org.system_hub_provider_id is not None:
+        from app.services.llm.org_provider import validate_provider
+
+        validate_provider(await db.get(OrganizationProvider, org.system_hub_provider_id), org.id, org.system_hub_model)
     await db.commit()
     await db.refresh(org)
     return _system_hub_out(org)
@@ -680,6 +690,12 @@ async def _update_cerebellum_defaults(
         org.cerebellum_default_provider_id = pid
     if "model" in data:
         org.cerebellum_default_model = data["model"]
+    if org.cerebellum_default_provider_id is not None:
+        from app.services.llm.org_provider import validate_provider
+
+        validate_provider(
+            await db.get(OrganizationProvider, org.cerebellum_default_provider_id), org.id, org.cerebellum_default_model
+        )
     await db.commit()
     await db.refresh(org)
     return _cerebellum_defaults_out(org)
@@ -767,8 +783,8 @@ async def preview_provider_models(
 ) -> CatalogModelsOut:
     """Call the provider /models endpoint (or models.dev for catalog) before save."""
     require_super_admin(current_user)
-    await _get_default_org(db)
-    return await _preview_provider_models(db, body)
+    org = await _get_default_org(db)
+    return await _preview_provider_models(db, body, org)
 
 
 @router.post(
@@ -964,7 +980,7 @@ async def preview_org_provider_models(
         "can_manage_organization",
         organization_id=org.id,
     )
-    return await _preview_provider_models(db, body)
+    return await _preview_provider_models(db, body, org)
 
 
 @router.post(
@@ -1203,18 +1219,23 @@ async def update_organization(
         organization_id=org.id,
     )
     _apply_org_slug_guards(org, body)
-    if (
-        "slug" in body.model_fields_set
-        and body.slug is not None
-        and body.slug != org.slug
-    ):
+    if "slug" in body.model_fields_set and body.slug is not None and body.slug != org.slug:
         await _ensure_org_slug_unique(db, org, body.slug)
-    patch_data = body.model_dump(exclude_unset=True)
+    patch_data = normalize_proxy_patch(body.model_dump(exclude_unset=True), org)
     # Explicit null slug is a no-op (NOT NULL column; never setattr None).
     if "slug" in patch_data and patch_data["slug"] is None:
         del patch_data["slug"]
     for field, value in patch_data.items():
         setattr(org, field, value)
+    ProxyPolicy.from_organization(org)
+    from app.services.llm.org_provider import validate_provider
+
+    for provider_id, model in [
+        (org.system_hub_provider_id, org.system_hub_model),
+        (org.cerebellum_default_provider_id, org.cerebellum_default_model),
+    ]:
+        if provider_id is not None:
+            validate_provider(await db.get(OrganizationProvider, provider_id), org.id, model)
     await db.commit()
     await db.refresh(org)
     return org

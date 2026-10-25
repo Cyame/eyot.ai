@@ -87,6 +87,9 @@ class TestCerebellumRestartPipeline:
         entity.migration_hash = "c" * 64
         await session.commit()
 
+        from unittest.mock import AsyncMock
+        monkeypatch.setattr("app.services.llm.instance_pi_env.resolve_pi_env_for_instance", AsyncMock(return_value={}))
+
         pipeline_called = ThreadEvent()
 
         async def fake_execute(ctx) -> None:

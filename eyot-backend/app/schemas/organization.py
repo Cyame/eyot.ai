@@ -5,10 +5,44 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer, field_validator, model_validator
 
 from app.core.slug import KebabSlug
+from app.services.llm.egress import LEGACY_PROXY_FIELDS, PROXY_FIELDS, public_url, validate_no_proxy, validate_proxy_url
+
+
+class ProxyInput(BaseModel):
+    http_proxy: str | None = None
+    https_proxy: str | None = None
+    all_proxy: str | None = None
+    no_proxy: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_conflicting_proxy_inputs(cls, values):
+        if (
+            isinstance(values, dict)
+            and set(PROXY_FIELDS).intersection(values)
+            and set(LEGACY_PROXY_FIELDS).intersection(values)
+        ):
+            from app.core.errors import ValidationError
+
+            raise ValidationError(
+                "proxy.input_conflict", "errors.proxy.input_conflict", "Use standard or legacy proxy fields"
+            )
+        return values
+
+    @field_validator("http_proxy", "https_proxy", "all_proxy")
+    @classmethod
+    def valid_proxy(cls, value):
+        return validate_proxy_url(value)
+
+    @field_validator("no_proxy")
+    @classmethod
+    def valid_no_proxy(cls, value):
+        return validate_no_proxy(value)
 
 
 class OrganizationOut(BaseModel):
@@ -27,11 +61,50 @@ class OrganizationOut(BaseModel):
     proxy_port: int | None = None
     proxy_username: str | None = None
     proxy_password: str | None = None
+    http_proxy: str | None = None
+    https_proxy: str | None = None
+    all_proxy: str | None = None
+    no_proxy: str | None = None
+
+    @field_serializer("proxy_password", "proxy_username")
+    def hide_legacy_credentials(self, value):
+        return None
+
+    @field_serializer("proxy_host")
+    def hide_legacy_url_credentials(self, value):
+        if value and "@" in value:
+            return public_url(value if "://" in value else "http://" + value)
+        return value
+
+    @field_serializer("http_proxy", "https_proxy", "all_proxy")
+    def hide_proxy_credentials(self, value):
+        return public_url(value)
+
+    @computed_field
+    @property
+    def has_proxy_password(self) -> bool:
+        return bool(self.proxy_password)
+
+    @computed_field
+    @property
+    def has_http_proxy_credentials(self) -> bool:
+        return bool(self.http_proxy and urlsplit(self.http_proxy).username is not None)
+
+    @computed_field
+    @property
+    def has_https_proxy_credentials(self) -> bool:
+        return bool(self.https_proxy and urlsplit(self.https_proxy).username is not None)
+
+    @computed_field
+    @property
+    def has_all_proxy_credentials(self) -> bool:
+        return bool(self.all_proxy and urlsplit(self.all_proxy).username is not None)
+
     created_at: datetime
     updated_at: datetime | None = None
 
 
-class OrganizationUpdate(BaseModel):
+class OrganizationUpdate(ProxyInput):
     slug: KebabSlug | None = None
     name: str | None = None
     description: str | None = None
@@ -46,7 +119,7 @@ class OrganizationUpdate(BaseModel):
     proxy_password: str | None = None
 
 
-class OrganizationCreate(BaseModel):
+class OrganizationCreate(ProxyInput):
     slug: KebabSlug = Field(min_length=1, max_length=255)
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
@@ -74,7 +147,33 @@ class ModelsEndpointMode(str, Enum):
     separate = "separate"
 
 
-class OrganizationProviderCreate(BaseModel):
+class ProviderUrls(BaseModel):
+    @field_validator("base_url", "models_base_url", check_fields=False)
+    @classmethod
+    def valid_provider_url(cls, value):
+        if value is None:
+            return value
+        try:
+            parsed = urlsplit(value)
+            if (
+                parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError
+        except ValueError:
+            from app.core.errors import ValidationError
+
+            raise ValidationError(
+                "llm.base_url_invalid", "errors.llm.base_url_invalid", "Invalid provider base URL"
+            ) from None
+        return value
+
+
+class OrganizationProviderCreate(ProviderUrls):
     origin: ProviderOrigin
     catalog_provider_id: str | None = None
     name: str | None = None
@@ -103,15 +202,12 @@ class OrganizationProviderCreate(BaseModel):
                 raise ValueError("default_model is required when origin=custom")
             if not self.base_url:
                 raise ValueError("base_url is required when origin=custom")
-        if (
-            self.models_endpoint_mode == ModelsEndpointMode.separate
-            and not self.models_base_url
-        ):
+        if self.models_endpoint_mode == ModelsEndpointMode.separate and not self.models_base_url:
             raise ValueError("models_base_url is required when models_endpoint_mode=separate")
         return self
 
 
-class PreviewModelsRequest(BaseModel):
+class PreviewModelsRequest(ProviderUrls):
     """Fetch /models before saving a provider row."""
 
     api_key_ref: str
@@ -123,7 +219,7 @@ class PreviewModelsRequest(BaseModel):
     catalog_provider_id: str | None = None
 
 
-class OrganizationProviderUpdate(BaseModel):
+class OrganizationProviderUpdate(ProviderUrls):
     name: str | None = None
     request_format: RequestFormat | None = None
     base_url: str | None = None
@@ -148,7 +244,7 @@ class OrganizationProviderOut(BaseModel):
     slug: str
     request_format: str
     base_url: str | None = None
-    api_key_ref: str
+    api_key_ref: str | None = None
     default_model: str
     models_allowlist: list[str] | None = None
     model_overrides: dict[str, Any] | None = None
@@ -161,6 +257,27 @@ class OrganizationProviderOut(BaseModel):
     last_test_detail: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime | None = None
+
+    @field_serializer("base_url", "models_base_url")
+    def hide_url_credentials(self, value):
+        from app.core.redaction import redact
+
+        return redact(public_url(value))
+
+    @field_serializer("last_test_detail", "model_overrides")
+    def hide_detail_credentials(self, value):
+        from app.core.redaction import redact
+
+        return redact(value)
+
+    @field_serializer("api_key_ref")
+    def hide_api_key(self, value):
+        return None
+
+    @computed_field
+    @property
+    def has_api_key(self) -> bool:
+        return bool(self.api_key_ref)
 
 
 class SetDefaultTarget(str, Enum):
@@ -218,6 +335,7 @@ class BaseClassProviderDefaultOut(BaseModel):
 
     id: str
     base_class_id: str
+    organization_id: str
     provider_id: str
     model: str
     created_at: datetime

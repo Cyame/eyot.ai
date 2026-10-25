@@ -28,6 +28,9 @@ class Settings(BaseSettings):
 
     # ── Encryption ───────────────────────────────────────
     ENCRYPTION_KEY: str = ""
+    # Platform-owned mapping: organization UUID -> reference name -> environment variable.
+    # Tenant API payloads cannot modify this registry.
+    PROVIDER_CREDENTIAL_REFS: dict[str, dict[str, str]] = {}
 
     # ── Runtime environment ──────────────────────────────
     # "dev" exposes /api/v1/error-test and tracebacks in error responses.

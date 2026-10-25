@@ -51,6 +51,10 @@ class Organization(BaseModel, Base):
     proxy_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
     proxy_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     proxy_password: Mapped[str | None] = mapped_column(Text, nullable=True)
+    http_proxy: Mapped[str | None] = mapped_column(Text, nullable=True)
+    https_proxy: Mapped[str | None] = mapped_column(Text, nullable=True)
+    all_proxy: Mapped[str | None] = mapped_column(Text, nullable=True)
+    no_proxy: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     def __repr__(self) -> str:
         cls = type(self).__name__

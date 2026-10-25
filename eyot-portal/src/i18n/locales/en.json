@@ -313,7 +313,9 @@
       "apiKey": "API Key",
       "baseUrl": "Base URL",
       "verifySsl": "Verify SSL certificate",
-      "fetchModels": "Fetch models"
+      "fetchModels": "Fetch models",
+      "apiKeySaved": "API key configured",
+      "apiKeyMissing": "API key missing"
     },
     "providers": {
       "title": "Continent intelligence",
@@ -1075,6 +1077,22 @@
     },
     "fornix": {
       "path_invalid": "File path is unsafe"
+    },
+    "proxy": {
+      "url_invalid": "Use an HTTP or HTTPS proxy URL",
+      "input_conflict": "Use either standard or legacy proxy fields",
+      "unconfigured": "Configure an address before enabling the proxy"
+    },
+    "llm": {
+      "provider_unconfigured": "Configure a provider for this organization",
+      "provider_unavailable": "Configured provider is unavailable",
+      "credential_ref_invalid": "Credential reference is unavailable for this organization",
+      "model_invalid": "Configured model is unavailable",
+      "base_url_invalid": "Provider base URL is invalid",
+      "organization_required": "Organization context is required"
+    },
+    "organization_provider": {
+      "value_required": "Required provider settings cannot be null"
     }
   },
   "onboarding": {
@@ -1617,7 +1635,13 @@
     "proxyHost": "Host",
     "proxyPort": "Port",
     "proxyUsername": "Username",
-    "proxyPassword": "Password"
+    "proxyPassword": "Password",
+    "httpProxy": "HTTP_PROXY",
+    "httpsProxy": "HTTPS_PROXY",
+    "allProxy": "ALL_PROXY",
+    "noProxy": "NO_PROXY",
+    "proxyCredentialsSaved": "Credentials saved. Unedited URLs are preserved; include new credentials when replacing a URL.",
+    "proxyHint": "URL credentials are write-only. Save an empty field to clear it. New backend requests update immediately; restart existing instances to apply changes."
   },
   "watchdog": {
     "title": "Background services unavailable",

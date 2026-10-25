@@ -15,6 +15,9 @@ def redact(value, *, key: str = "", keep_text_token: bool = False):
     ):
         return None if value is None else "***"
     if isinstance(value, dict):
+        if key == "knowledge":
+            # Knowledge.env contains user-authored documents, not the process environment.
+            return {name: redact(item, key="" if name == "env" else str(name)) for name, item in value.items()}
         if key in {"env", "env_vars"}:
             safe_names = {"EYOT_API_URL", "EYOT_INSTANCE_ID", "EYOT_POD_MODE", "EYOT_WORKSPACE_PATH",
                           "PI_MODEL", "PI_PROVIDER"}

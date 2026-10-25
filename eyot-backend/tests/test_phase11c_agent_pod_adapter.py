@@ -40,6 +40,12 @@ from app.core.event_types import (
 
 run_agent_loop = _runtime.run_agent_loop
 
+@pytest.fixture(autouse=True)
+def supplied_orchestration_model(monkeypatch):
+    # These unit cases inject their own model; ownership/selection is tested against real cloned DBs.
+    monkeypatch.setattr("app.agent_runtime.loop._tenant_loop_client", AsyncMock(return_value=None))
+
+
 # ── 1. Local mode keeps the P8 in-process emit contract ────────────────
 
 

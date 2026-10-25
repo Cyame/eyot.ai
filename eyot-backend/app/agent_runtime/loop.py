@@ -32,7 +32,6 @@ from app.core.harness_supervisor import supervisor
 from app.core.notepad import append_to_notepad
 from app.models.instance import Instance
 from app.models.loop_state import InstanceLoopState, LoopStatus
-from app.schemas.llm import LLMProviderConfig
 from app.services.llm.llm_client import LLMClient, LLMError
 
 from .k8s_adapter import (
@@ -67,34 +66,64 @@ def _build_llm_client() -> tuple[Any, dict[str, Any]]:
         (p.get("manifest") or {} for p in BUILTIN_PRESETS if p.get("slug") == "fox"),
         {},
     )
-    cfg = LLMProviderConfig.from_manifest_legacy(manifest)
-    api_key = os.environ.get(cfg.api_key_ref, "") or os.environ.get("OPENAI_API_KEY", "")
-    if not api_key:
-        class _StubResponse:
-            content = "stub checkpoint"
-            prompt_tokens = 1
-            completion_tokens = 1
-            stop_reason = "stop"
 
-        class _StubClient:
-            async def complete(self, **_kwargs: Any) -> _StubResponse:
-                await asyncio.sleep(_ITERATION_SLEEP)
-                return _StubResponse()
+    class _StubResponse:
+        content = "stub checkpoint"
+        prompt_tokens = 1
+        completion_tokens = 1
+        stop_reason = "stop"
 
-        # Cap stub loops only for local/unit tests. K8s pods must stay alive
-        # (Deployment would otherwise flap Completed ↔ Running).
-        global _ITERATIONS
-        if not is_k8s_pod_mode() and _ITERATIONS > 20:
-            _ITERATIONS = 3
-        return _StubClient(), manifest
+    class _StubClient:
+        async def complete(self, **_kwargs: Any) -> _StubResponse:
+            await asyncio.sleep(_ITERATION_SLEEP)
+            return _StubResponse()
 
-    client = LLMClient(
-        provider_type=cfg.provider_type.value,
-        api_key=api_key,
-        base_url=cfg.base_url,
-        default_model=cfg.default_model,
-    )
-    return client, manifest
+    global _ITERATIONS
+    if not is_k8s_pod_mode() and _ITERATIONS > 20:
+        _ITERATIONS = 3
+    return _StubClient(), manifest
+
+
+async def _tenant_loop_client(instance_id: str, *, k8s_mode: bool):
+    if k8s_mode:
+        import json
+
+        from app.services.llm.egress import ProxyPolicy
+
+        raw = os.environ.get("EYOT_PI_MODELS_JSON")
+        key = os.environ.get("EYOT_PROVIDER_API_KEY")
+        if not raw or not key:
+            return None
+        providers = json.loads(raw).get("providers", {})
+        provider = providers.get(os.environ.get("PI_PROVIDER", ""))
+        if not provider:
+            raise LLMError("errors.llm.provider_unavailable", "Instance provider configuration is invalid")
+        formats = {
+            "openai-completions": "completion",
+            "openai-responses": "response",
+            "anthropic-messages": "anthropic",
+            "google-generative-ai": "gemini",
+        }
+        proxy = json.loads(os.environ.get("EYOT_PI_PROXY_JSON", "{}"))
+        policy = ProxyPolicy(
+            http_proxy=proxy.get("HTTP_PROXY"),
+            https_proxy=proxy.get("HTTPS_PROXY"),
+            all_proxy=proxy.get("ALL_PROXY"),
+            no_proxy=proxy.get("NO_PROXY"),
+        )
+        return LLMClient(
+            provider_type="custom",
+            api_key=key,
+            base_url=provider["baseUrl"],
+            default_model=os.environ.get("PI_MODEL", ""),
+            request_format=formats[provider["api"]],
+            proxy_policy=policy,
+            verify_ssl=os.environ.get("EYOT_PI_VERIFY_SSL") != "false",
+        )
+    from app.services.llm.instance_pi_env import build_instance_llm_client
+
+    async with get_session_factory()() as db:
+        return await build_instance_llm_client(db, instance_id)
 
 
 async def _should_stop_via_db(instance_id: str) -> bool:
@@ -202,26 +231,28 @@ async def run_agent_loop(instance_id: str) -> None:
     # Pods talk to the backend over HTTP and do not mount DATABASE_URL.
     # Never open a DB session in K8s mode (SQLAlchemy URL would be empty).
     if k8s_mode:
-        workspace_path = (
-            os.environ.get("EYOT_WORKSPACE_PATH")
-            or tempfile.mkdtemp(prefix=f"eyot-agent-{instance_id}-")
-        )
+        workspace_path = os.environ.get("EYOT_WORKSPACE_PATH") or tempfile.mkdtemp(prefix=f"eyot-agent-{instance_id}-")
     else:
         workspace_path = await _resolve_workspace_path(instance_id)
         if workspace_path is None:
             workspace_path = tempfile.mkdtemp(prefix=f"eyot-agent-{instance_id}-")
             logger.warning(
                 "Instance has no workspace_path; using tempfile fallback",
-                instance_id=instance_id, fallback=workspace_path,
+                instance_id=instance_id,
+                fallback=workspace_path,
             )
 
     preset_manifest: dict[str, Any] = {}
     try:
         llm_client, preset_manifest = _build_llm_client()
+        configured = await _tenant_loop_client(instance_id, k8s_mode=k8s_mode)
+        if configured is not None:
+            llm_client = configured
     except LLMError as e:
         logger.error(
             "Failed to build LLMClient from manifest; loop will exit",
-            instance_id=instance_id, error=str(e),
+            instance_id=instance_id,
+            error=str(e),
         )
         return
 
@@ -235,6 +266,7 @@ async def run_agent_loop(instance_id: str) -> None:
     guard = SafePointGuard()
 
     if k8s_mode:
+
         async def _apply_inject(item: dict[str, Any]) -> None:
             """Deliver one inject payload at the safe point and ack it.
 
@@ -258,12 +290,14 @@ async def run_agent_loop(instance_id: str) -> None:
                     if not acked:
                         logger.warning(
                             "inject ack reported 0 rows",
-                            instance_id=instance_id, queue_id=queue_id,
+                            instance_id=instance_id,
+                            queue_id=queue_id,
                         )
                 except Exception:
                     logger.opt(exception=True).warning(
                         "ack_injects failed",
-                        instance_id=instance_id, queue_id=queue_id,
+                        instance_id=instance_id,
+                        queue_id=queue_id,
                     )
 
         async def _poll_control_loop() -> None:
@@ -273,7 +307,8 @@ async def run_agent_loop(instance_id: str) -> None:
                     data = await poll_control_full(last_seen_id)
                 except Exception:
                     logger.opt(exception=True).warning(
-                        "poll_control failed; will retry", instance_id=instance_id,
+                        "poll_control failed; will retry",
+                        instance_id=instance_id,
                     )
                     data = {}
                 for event in data.get("events", []):
@@ -297,6 +332,7 @@ async def run_agent_loop(instance_id: str) -> None:
 
         control_task = asyncio.create_task(_poll_control_loop())
     else:
+
         async def _on_control(**kwargs: object) -> None:
             payload = kwargs.get("payload") or {}
             if payload.get("instance_id") == instance_id and payload.get("action") == "kill":
@@ -312,17 +348,22 @@ async def run_agent_loop(instance_id: str) -> None:
         if k8s_mode:
             await emit_event(
                 event_type,
-                actor_type="instance", actor_id=instance_id,
-                resource_type="instance", resource_id=instance_id,
+                actor_type="instance",
+                actor_id=instance_id,
+                resource_type="instance",
+                resource_id=instance_id,
                 payload=payload,
             )
         else:
             async with get_session_factory()() as s:
                 await emit(
                     event_type,
-                    actor_type="instance", actor_id=instance_id,
-                    resource_type="instance", resource_id=instance_id,
-                    payload=payload, session=s,
+                    actor_type="instance",
+                    actor_id=instance_id,
+                    resource_type="instance",
+                    resource_id=instance_id,
+                    payload=payload,
+                    session=s,
                 )
                 await s.commit()
 
@@ -337,20 +378,21 @@ async def run_agent_loop(instance_id: str) -> None:
 
             try:
                 response = await llm_client.complete(
-                    messages=[{
-                        "role": "user",
-                        "content": (
-                            f"checkpoint #{i} for instance {instance_id}; "
-                            "produce a brief status update."
-                        ),
-                    }],
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": (f"checkpoint #{i} for instance {instance_id}; produce a brief status update."),
+                        }
+                    ],
                     max_tokens=max_tokens,
                     temperature=temperature,
                 )
             except LLMError as e:
                 logger.error(
                     "LLM call failed; backing off",
-                    instance_id=instance_id, iteration=i, error=str(e),
+                    instance_id=instance_id,
+                    iteration=i,
+                    error=str(e),
                 )
                 await asyncio.sleep(_LLM_ERROR_BACKOFF_SECONDS)
                 continue
@@ -368,30 +410,41 @@ async def run_agent_loop(instance_id: str) -> None:
             if not k8s_mode:
                 try:
                     await append_to_notepad(
-                        workspace_path, "p14a-checkpoint", "learnings",
+                        workspace_path,
+                        "p14a-checkpoint",
+                        "learnings",
                         f"Checkpoint {i}: {response.content[:120]}",
                     )
                 except Exception:
                     logger.opt(exception=True).warning(
-                        "Notepad append failed", instance_id=instance_id, iteration=i,
+                        "Notepad append failed",
+                        instance_id=instance_id,
+                        iteration=i,
                     )
 
             if not k8s_mode:
                 try:
                     await _write_notepad_memory(
-                        instance_id, "p14a-checkpoint", "learnings",
+                        instance_id,
+                        "p14a-checkpoint",
+                        "learnings",
                         f"Checkpoint {i}: {response.content[:120]}",
                     )
                 except Exception:
                     logger.opt(exception=True).warning(
-                        "Notepad memory write failed", instance_id=instance_id, iteration=i,
+                        "Notepad memory write failed",
+                        instance_id=instance_id,
+                        iteration=i,
                     )
 
-            await _emit(HARNESS_CHECKPOINT, {
-                "token_estimate": response.prompt_tokens + response.completion_tokens,
-                "stop_reason": response.stop_reason,
-                "snapshot": {"iteration": i, "content_preview": response.content[:100]},
-            })
+            await _emit(
+                HARNESS_CHECKPOINT,
+                {
+                    "token_estimate": response.prompt_tokens + response.completion_tokens,
+                    "stop_reason": response.stop_reason,
+                    "snapshot": {"iteration": i, "content_preview": response.content[:100]},
+                },
+            )
             # v4.7 H6 safe point: the current turn's tool results (none in
             # the stub loop) are complete — flush held soft-inject / wake
             # items now, BEFORE the next provider call. The guard never

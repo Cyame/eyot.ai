@@ -41,6 +41,12 @@ from app.models.loop_state import LoopStatus
 from app.schemas.llm import LLMProviderConfig, ProviderType
 from app.services.llm.llm_client import LLMClient, LLMResponse
 
+
+@pytest.fixture(autouse=True)
+def supplied_orchestration_model(monkeypatch):
+    # These unit cases inject their own model; ownership/selection is tested against real cloned DBs.
+    monkeypatch.setattr("app.agent_runtime.loop._tenant_loop_client", AsyncMock(return_value=None))
+
 # ── Fixtures shared across P14a integration tests ─────────────────────────
 
 

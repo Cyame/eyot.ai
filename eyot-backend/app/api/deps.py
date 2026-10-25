@@ -161,7 +161,7 @@ XOrgIdHeader = Annotated[str | None, Header(alias="X-Organization-Id")]
 async def get_current_org(
     db: DB,
     current_user: CurrentUserDep,
-    x_organization_id: XOrgIdHeader,
+    x_organization_id: XOrgIdHeader = None,
 ) -> str:
     """Resolve the active organization id from the ``X-Organization-Id`` header.
 
