@@ -9,6 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { PiRpc } from "../src/pi-rpc.js";
+import { ChatBridge } from "../src/chat-bridge.js";
+import { makeMessage, type TunnelMessage } from "../src/protocol.js";
+import type { TunnelClient } from "../src/tunnel-client.js";
 import { buildPiEnvironment, materializeProvider, safeDiagnostic } from "../src/provider-runtime.js";
 
 function fixtureEnvironment(root: string, baseUrl: string, api: string, proxy: Record<string, string> = {}, model = "fixture-model") {
@@ -168,6 +171,10 @@ test("pinned pi RPC uses custom providers through the configured proxy without a
         const before = requests.length, beforeProxy = proxyCalls.length;
         const rpc = new PiRpc({ piBin: join(process.cwd(), "node_modules/.bin/pi"), cwd: root, env,
           extraArgs: ["--approve", "--no-extensions"], log: (...args) => logs.push(args.join(" ")) });
+        const frames: TunnelMessage[] = [];
+        const bridge = new ChatBridge({ pi: rpc, tunnel: { send(message: TunnelMessage) {
+          frames.push(message); return true;
+        } } as unknown as TunnelClient, log: () => {} });
         try {
           const ended = new Promise<void>((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error(`RPC timed out: ${logs.join(" ").slice(-1000)}`)), 20_000);
@@ -175,7 +182,9 @@ test("pinned pi RPC uses custom providers through the configured proxy without a
             rpc.once("error", error => { clearTimeout(timer); reject(error); });
             rpc.once("exit", code => { if (code) { clearTimeout(timer); reject(new Error(`pi exit ${code}: ${logs.join(" ")}`)); } });
           });
-          rpc.start(); rpc.prompt("Return a short controlled reply.");
+          await bridge.handleTunnelMessage(makeMessage("chat.request", {
+            text: "Return a short controlled reply.",
+          }, { turn_id: "controlled-turn" }));
           await ended;
           if (scenario.expectError) {
             assert.equal(requests.length, before, "failed configuration silently fell back to the origin");
@@ -186,6 +195,9 @@ test("pinned pi RPC uses custom providers through the configured proxy without a
             if (scenario.api !== "google-generative-ai") assert.equal(requests.at(-1)?.model, env.PI_MODEL);
             else assert.ok(requests.at(-1)?.model.includes("fixture-model"), "wrong model selected");
             assert.ok(JSON.stringify(events).includes("controlled reply"));
+            assert.equal(frames.filter(frame => frame.type === "chat.response.chunk")
+              .map(frame => frame.payload.token).join(""), "controlled reply");
+            assert.equal(frames.find(frame => frame.type === "chat.response.done")?.payload.text, "controlled reply");
           }
           if (scenario.expectProxy) {
             assert.ok(proxyCalls.length > beforeProxy, "configured proxy was bypassed");

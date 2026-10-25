@@ -173,8 +173,10 @@ export class ChatBridge {
         this.sendActivity(turn, "tool_use", "delta", { delta: ame.delta });
       } else if (ame?.type === "toolcall_end") {
         this.sendActivity(turn, "tool_use", "end");
-      } else {
-        // Some pi builds emit full text on message_update without deltas.
+      } else if (!ame?.type) {
+        // Legacy builds may provide only a full message snapshot. Typed pi
+        // events such as text_start/text_end also carry snapshots, but their
+        // text_delta events already deliver the content exactly once.
         const full = extractAssistantText(evt);
         if (full && full.length > turn.replyText.length) {
           const delta = full.slice(turn.replyText.length);
