@@ -157,6 +157,8 @@ async def authorize_request(request: Request, db: AsyncSession, user: CurrentUse
             "gene_ids": "ai_gene",
             "participant_membership_ids": "membership",
         }.items():
+            if field == "gene_ids" and module == "namespace_contracts":
+                continue  # Contract genes are global UserGene atoms, not AiGene resources.
             if isinstance(mapping.get(field), list):
                 for identifier in mapping[field]:
                     await add(kind, identifier)
