@@ -5,7 +5,7 @@
 > **Current program**: **0.5.x hardening** — `.omo/plans/0-5-x-hardening.md` (overview `.omo/plans/0x-roadmap.md`).
 > **Naming (read these)**: [`terminology.zh.md`](terminology.zh.md) · [`terminology.md`](terminology.md) · [`metaphor-name-table.md`](metaphor-name-table.md).
 > **Archived PRDs / old subsystem docs**: [`archive/`](archive/) — do not treat as current direction.
-> **Last revision**: 2026-09-02（harness-for-harness + 工单入口远期主路径）.
+> **Last revision**: 2026-10-25（0.5.5.dev1 边界固化验收；产品方向不变）.
 
 ---
 
@@ -30,6 +30,8 @@ Current work is not a pre-opened slice number. It is running shipped surfaces ag
 | Composer multimodal + rich text | `.omo/drafts/composer-multimodal.md` | Near-term; gated on the three layers above. **Not** Session engine v2 |
 
 Far queue: §5.4 / §7.
+
+2026-10-25：用户授权的 `0.5.5.dev1` 边界固化已完成 A–F，关闭设计/实现审计 G01–G04；[执行契约](boundary-hardening.md)与[验收证据](audits/2026-10-25-boundary-hardening.md)已记录。中枢、gene、协作的其余缺口继续按原程序和 proposal 门禁推进。
 
 ---
 

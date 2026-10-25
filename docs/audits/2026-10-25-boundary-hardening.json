@@ -1,0 +1,248 @@
+{
+  "recorded_at": "2026-10-25T15:25:30.931616+00:00",
+  "version": "0.5.5.dev1",
+  "audit_commit": "50b0ac1",
+  "implementation_head": "a063d90f5d0749e1dc8d6735a71c79a8c84df1f9",
+  "closed_gaps": [
+    "G01",
+    "G02",
+    "G03",
+    "G04"
+  ],
+  "tests": {
+    "backend": {
+      "passed": 1156,
+      "skipped": 1,
+      "failed": 0,
+      "duration_seconds": 2135.0,
+      "skip_test": "test_phase9_migration.py::test_round_trip_preserves_data_three_passes",
+      "skip_reason": "Existing historical hex_q/hex_r migration is absent after the nuclear rebuild",
+      "lint": "passed"
+    },
+    "portal": {
+      "passed": 307,
+      "failed": 0,
+      "typecheck": "passed",
+      "lint": "passed",
+      "build": "passed"
+    },
+    "instance_host": {
+      "passed": 26,
+      "failed": 0,
+      "build": "passed",
+      "runtime_pin": "0.83.0",
+      "protocols": [
+        "openai-completions",
+        "openai-responses",
+        "anthropic-messages",
+        "google-generative-ai"
+      ]
+    },
+    "upgrade_existing_data": {
+      "from": "8c3f73feaac4",
+      "to": "392fb7d5ac44",
+      "status": "passed",
+      "alembic_check": "no_schema_delta",
+      "binding_backfill": "provider_owner_only",
+      "legacy_proxy_credentials": "preserved"
+    }
+  },
+  "controlled_qa": {
+    "namespace": "eyot-boundary-test-055",
+    "run_id": "8561eb42f71f",
+    "source_commit": "8c928ef4b81f03d2aad1e9a343b3aedfef01e2c2",
+    "verification_commit": "b62f121a89041555d3738109365ad8cd09e762a0",
+    "runtime_images": {
+      "boundary-qa-8561eb42f71f-backend-68f8c77c4d-zrsf4": [
+        "docker://sha256:0b5ca8018293e1fd65c25d5030ce1966a3913191ba805736a8efc729149695a5"
+      ],
+      "boundary-qa-8561eb42f71f-host-a-7f67b99d8f-9flfw": [
+        "docker-pullable://localhost:5001/eyot-instance-base@sha256:e677cc3cc875c29c1f463ed851fbecb79f013d6eb7589c027f7877a7f8cf7ff8"
+      ],
+      "boundary-qa-8561eb42f71f-host-b-cbd74849f-ll8zr": [
+        "docker-pullable://localhost:5001/eyot-instance-base@sha256:e677cc3cc875c29c1f463ed851fbecb79f013d6eb7589c027f7877a7f8cf7ff8"
+      ],
+      "boundary-qa-8561eb42f71f-upstream-54b5c6f5bc-ldqlb": [
+        "docker://sha256:4f21216be7d41409092009148bf560db50ba52b421895139732f72cc1cee6f70"
+      ]
+    },
+    "checks": [
+      "a:native_host_tunnel_authenticated",
+      "a:backend_uses_own_key_model_proxy",
+      "a:api_tunnel_real_pi_proxy_upstream_sse_transcript",
+      "a:tenant_lists_transcripts_files_and_secret_boundaries",
+      "a:instance_identity_and_mixed_ack",
+      "b:native_host_tunnel_authenticated",
+      "b:backend_uses_own_key_model_proxy",
+      "b:api_tunnel_real_pi_proxy_upstream_sse_transcript",
+      "b:tenant_lists_transcripts_files_and_secret_boundaries",
+      "b:instance_identity_and_mixed_ack",
+      "independent_backend_and_native_pi_proxy_paths_observed_for_both_organizations"
+    ],
+    "controlled_upstream": {
+      "requests": [
+        {
+          "label": "a",
+          "model": "boundary/model-a",
+          "stream": false
+        },
+        {
+          "label": "a",
+          "model": "boundary/model-a",
+          "stream": false
+        },
+        {
+          "label": "a",
+          "model": "boundary/model-a",
+          "stream": false
+        },
+        {
+          "label": "a",
+          "model": "boundary/model-a",
+          "stream": false
+        },
+        {
+          "label": "b",
+          "model": "boundary/model-b",
+          "stream": false
+        },
+        {
+          "label": "b",
+          "model": "boundary/model-b",
+          "stream": false
+        },
+        {
+          "label": "b",
+          "model": "boundary/model-b",
+          "stream": false
+        },
+        {
+          "label": "a",
+          "model": "boundary/model-a",
+          "stream": true
+        },
+        {
+          "label": "a",
+          "model": "boundary/model-a",
+          "stream": false
+        },
+        {
+          "label": "a",
+          "model": "boundary/model-a",
+          "stream": true
+        },
+        {
+          "label": "b",
+          "model": "boundary/model-b",
+          "stream": false
+        },
+        {
+          "label": "b",
+          "model": "boundary/model-b",
+          "stream": true
+        }
+      ],
+      "proxies": [
+        {
+          "label": "a",
+          "mode": "http"
+        },
+        {
+          "label": "a",
+          "mode": "http"
+        },
+        {
+          "label": "a",
+          "mode": "http"
+        },
+        {
+          "label": "a",
+          "mode": "http"
+        },
+        {
+          "label": "b",
+          "mode": "http"
+        },
+        {
+          "label": "b",
+          "mode": "http"
+        },
+        {
+          "label": "b",
+          "mode": "http"
+        },
+        {
+          "label": "a",
+          "mode": "connect"
+        },
+        {
+          "label": "a",
+          "mode": "http"
+        },
+        {
+          "label": "a",
+          "mode": "connect"
+        },
+        {
+          "label": "b",
+          "mode": "http"
+        },
+        {
+          "label": "b",
+          "mode": "connect"
+        }
+      ],
+      "failures": []
+    },
+    "external_paid_calls": 0
+  },
+  "cleanup": {
+    "approved_exact_k8s_resources": [
+      "configmap/boundary-qa-8561eb42f71f-upstream",
+      "deployment/boundary-qa-8561eb42f71f-upstream",
+      "service/boundary-qa-8561eb42f71f-upstream",
+      "secret/boundary-qa-8561eb42f71f-backend",
+      "deployment/boundary-qa-8561eb42f71f-backend",
+      "service/boundary-qa-8561eb42f71f-backend",
+      "secret/boundary-qa-8561eb42f71f-host-a",
+      "deployment/boundary-qa-8561eb42f71f-host-a",
+      "secret/boundary-qa-8561eb42f71f-host-b",
+      "deployment/boundary-qa-8561eb42f71f-host-b"
+    ],
+    "k8s_resources_removed": true,
+    "registered_database": "eyot_test_8561eb42f71f_e5536fc54f72",
+    "database_removed": true,
+    "namespace_retained": true,
+    "isolated_postgres_retained": true
+  },
+  "live": {
+    "context": "orbstack",
+    "namespace": "eyot",
+    "backend": "eyot-backend-85f7bf7bd6-rv779",
+    "portal": "eyot-portal-74947944cf-bv9ld",
+    "postgres": "eyot-postgres-798bb8dc84-dwpxh",
+    "ready": true,
+    "alembic_head": "392fb7d5ac44",
+    "instance_registry": "localhost:5001",
+    "instance_image_family_published": 6,
+    "browser_login_render": "passed",
+    "anonymous_api_status": 401,
+    "business_inventory_read_only": {
+      "active_instances": {
+        "creating": 1,
+        "failed": 1
+      },
+      "memory_rows": 0
+    },
+    "historical_instance_namespace_counts": {
+      "eyot": 59,
+      "cocoa": 466
+    }
+  },
+  "limitations": [
+    "Only G01-G04 are closed. Controlled conversational execution does not close the injection, memory, controls or recovery loop.",
+    "Live browser validation covers anonymous login rendering; authenticated behavioral tests use isolated synthetic organizations.",
+    "No paid model call was made; controlled upstreams validate protocol, identity, model and proxy routing.",
+    "File/database dual-write compensation and historical orphan cleanup remain outside this wave."
+  ]
+}
