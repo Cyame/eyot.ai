@@ -47,14 +47,8 @@ require_command kubectl
 CURRENT_CONTEXT="$(kubectl config current-context 2>/dev/null || printf 'none')"
 log "K8s context: $CURRENT_CONTEXT"
 if [[ "$CURRENT_CONTEXT" != "orbstack" ]]; then
-  case "$CURRENT_CONTEXT" in
-    *k3d*|*minikube*|*kind*) ;;
-    *)
-      err "Unexpected K8s context '$CURRENT_CONTEXT'; switch to orbstack first:"
-      err "  kubectl config use-context orbstack"
-      exit 1
-      ;;
-  esac
+  err "Unexpected K8s context '$CURRENT_CONTEXT'; only orbstack is allowed"
+  exit 1
 fi
 
 if ! kubectl cluster-info >/dev/null 2>&1; then

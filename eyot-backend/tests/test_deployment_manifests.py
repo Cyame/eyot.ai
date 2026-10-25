@@ -1,5 +1,7 @@
 """Regression tests for tracked Kubernetes manifests."""
 
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -49,4 +51,19 @@ def test_portal_nginx_api_proxy_read_timeout() -> None:
     )
     content = dockerfile.read_text()
     assert "proxy_read_timeout 300s;" in content
+
+
+def test_deploy_rejects_other_local_contexts(tmp_path) -> None:
+    """Even another developer cluster must be rejected before any mutation."""
+    kubectl = tmp_path / "kubectl"
+    kubectl.write_text('#!/bin/sh\nif [ "$*" = "config current-context" ]; then echo kind-local; exit; fi\nexit 99\n')
+    kubectl.chmod(0o755)
+    script = Path(__file__).resolve().parents[2] / "scripts/deploy-to-orbstack.sh"
+    result = subprocess.run(
+        ["bash", str(script), "--status"],
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert "only orbstack is allowed" in result.stderr
 
