@@ -678,20 +678,24 @@ async def reap_instance(
         )
         existing_names = {row[0] for row in market_q}
 
+    from app.core.resource_scope import load_resource_scope
+    source_scope = await load_resource_scope(db, "entity", entity.id)
     for cap in distilled:
-        if cap["name"] in existing_names:
-            continue
-        market_entry = CapabilityMarketEntry(
+        was_existing = cap["name"] in existing_names
+        market_entry = await upsert_capability(
+            db,
             name=cap["name"],
-            type=cap["type"],
+            cap_type=cap["type"],
+            scope="org",
+            organization_id=source_scope.organization_id,
             description=cap["description"],
-            tags=cap["tags"],
             created_via=CapabilityCreatedVia.reap.value,
             source_entity_slug=entity.slug,
         )
-        db.add(market_entry)
+        if not was_existing:
+            market_entry.tags = cap["tags"]
+            market_uploaded += 1
         existing_names.add(cap["name"])
-        market_uploaded += 1
 
     # 5. Write to instance runtime_config["reaped_capabilities"] (append).
     runtime_config = dict(instance.runtime_config or {})
@@ -1230,11 +1234,23 @@ async def combine_capabilities(
     **before** the snapshot_only branch so preview and write modes behave
     identically — no DB write precedes validation.
     """
+    from app.core.errors import EyotError
+    from app.core.org_scope import resolve_current_org_id, scoped_visibility_clause
+    from app.core.resource_scope import load_resource_scope
+    org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
+    if org_id is None and (body.entity_id or body.base_class_id):
+        target_scope = await load_resource_scope(db, "entity" if body.entity_id else "base_class",
+                                                 body.entity_id or body.base_class_id)
+        org_id = target_scope.organization_id
+    if org_id is None:
+        raise EyotError("organization.context_required", "errors.organization.context_required",
+                        "Select an organization", status_code=400)
     # 1. Validate all referenced capabilities exist.
     cap_q = await db.execute(
         select(CapabilityMarketEntry).where(
             CapabilityMarketEntry.name.in_(body.capability_names),
             CapabilityMarketEntry.deleted_at.is_(None),
+            scoped_visibility_clause(CapabilityMarketEntry, org_id, None),
         )
     )
     found = {c.name: c for c in cap_q.scalars().all()}
@@ -1327,6 +1343,8 @@ async def combine_capabilities(
     # 6. Create AiGene.
     new_gene = AiGene(
         slug=body.gene_slug,
+        scope="org",
+        organization_id=org_id,
         name=body.gene_name,
         tags=body.tags or [],
         manifest=manifest,

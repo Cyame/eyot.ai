@@ -285,12 +285,13 @@ class TestCreateWorkspaceAutoMembership:
 class TestDirectMembershipCreation:
     """The existing POST /messaging/memberships pathway still works for editors."""
 
-    def test_add_editor_after_creation(
+    async def test_add_editor_after_creation(
         self,
         client: TestClient,
         auth_token: str,
         creator_user_id: str,
         second_user_id: str,
+        create_org_bundle,
     ) -> None:
         """Owner creates an workspace, then adds a second user as editor."""
         h = _auth(auth_token)
@@ -302,6 +303,8 @@ class TestDirectMembershipCreation:
         )
         assert create.status_code == 201
         workspace_id = create.json()["id"]
+
+        await create_org_bundle(second_user_id, atoms=("can_view_workspace",))
 
         # Add the second user as a role-less presence membership (v4.0)
         resp = client.post(
@@ -362,7 +365,7 @@ class TestPortalRoutesAvailable:
         assert "items" in body
         assert "total" in body
 
-    def test_memberships_endpoint_returns_200(
+    def test_memberships_endpoint_rejects_missing_workspace(
         self, client: TestClient, auth_token: str,
     ) -> None:
         """GET /messaging/memberships (the data source for MembersListPage) is reachable."""
@@ -372,8 +375,4 @@ class TestPortalRoutesAvailable:
             "00000000-0000-0000-0000-000000000000",
             headers=_auth(auth_token),
         )
-        assert resp.status_code == 200
-        body = resp.json()
-        assert "items" in body
-        assert "total" in body
-        assert body["items"] == []
+        assert resp.status_code == 404

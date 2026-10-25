@@ -17,12 +17,11 @@ from fastapi import APIRouter, status
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
-from app.core.errors import ConflictError, ForbiddenError, NotFoundError
-from app.core.gene_atoms import ATOM_CATALOG, ensure_atom_genes
+from app.core.errors import ConflictError, NotFoundError
+from app.core.gene_atoms import ATOM_CATALOG
 from app.core.openapi import add_error_responses
 from app.core.org_scope import resolve_current_org_id
 from app.core.pagination import OffsetPage, paginate_offset
-from app.core.permissions import require_permission
 from app.models.user import User
 from app.models.user_gene import UserGene, UserGeneKind, UserUserGene
 from app.schemas.user_gene import (
@@ -53,21 +52,10 @@ async def _require_manage_genes(
     x_organization_id: str | None,
 ) -> str | None:
     """Resolve org context and require can_manage_genes (non-super-admin)."""
-    org_id = await resolve_current_org_id(
-        db, current_user.user_id, x_organization_id
-    )
-    if current_user.is_super_admin:
-        return org_id
-    if org_id is None:
-        raise ForbiddenError(
-            "organization.context_required",
-            "errors.organization.context_required",
-            "Organization context is required (X-Organization-Id or a single org contract)",
-        )
-    await require_permission(
-        db, current_user.user_id, "can_manage_genes", organization_id=org_id
-    )
-    return org_id
+    from app.core.permissions import require_super_admin
+    require_super_admin(current_user)
+    return await resolve_current_org_id(db, current_user.user_id, x_organization_id)
+
 
 
 @router.get("/permission-keys")
@@ -86,9 +74,7 @@ async def list_user_genes(
     offset: int = 0,
 ) -> OffsetPage:
     """Return all active user genes (any authenticated user may list)."""
-    # Ensure atomic can_* genes exist (idempotent).
-    await ensure_atom_genes(db)
-    await db.commit()
+    # System atoms are seeded at startup; directory reads have no mutations.
     stmt = (
         select(UserGene)
         .where(UserGene.deleted_at.is_(None))
@@ -175,6 +161,14 @@ async def update_user_gene(
     """Update a user gene. Builtin genes cannot change slug/kind."""
     await _require_manage_genes(db, current_user, x_organization_id)
     gene = await _get_active_gene(db, gene_id)
+    if gene.kind == UserGeneKind.builtin.value:
+        patch = body.model_dump(exclude_unset=True)
+        if any(k in patch and patch[k] != getattr(gene, k) for k in ("slug", "kind", "effect_scope")):
+            raise ConflictError(
+                "user_gene.builtin_immutable",
+                "errors.user_gene.builtin_immutable",
+                "Builtin atom identity is immutable",
+            )
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(gene, field, value)
     await db.commit()

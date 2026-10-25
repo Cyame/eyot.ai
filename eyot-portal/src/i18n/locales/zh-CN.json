@@ -818,6 +818,37 @@
       "model_not_set": "星球中枢模型未设置 - 请为供者选择模型",
       "provider_unavailable": "星球中枢供者缺失或已禁用",
       "empty_response": "星球中枢返回了空描述"
+    },
+    "organization": {
+      "mismatch": "当前大陆与目标资源不匹配。",
+      "not_a_member": "你没有访问该大陆的权限。",
+      "context_required": "请先选择大陆。"
+    },
+    "resource": {
+      "scope_mismatch": "引用的资源不属于同一范围。",
+      "scope_missing": "资源缺少有效归属。"
+    },
+    "auth": {
+      "route_unclassified": "该操作尚未配置授权策略。",
+      "identity_required": "该操作需要后裔实例身份。",
+      "super_admin_required": "该操作需要平台管理员权限。"
+    },
+    "scope": {
+      "system_readonly": "系统预置资源为只读。",
+      "system_create_forbidden": "系统预置资源由平台维护。",
+      "organization_required": "租户资源必须指定大陆归属。"
+    },
+    "user_gene": {
+      "builtin_immutable": "不能修改内置权限的标识与作用范围。"
+    },
+    "capability": {
+      "name_taken": "该能力名称不可用。"
+    },
+    "namespace": {
+      "mismatch": "区域与目标资源不匹配。"
+    },
+    "permission": {
+      "denied": "你没有执行该操作的权限。"
     }
   },
   "onboarding": {

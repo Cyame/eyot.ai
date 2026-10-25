@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from typing import NoReturn
 
 from fastapi import APIRouter, Query, Response, status
-from sqlalchemy import exists, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, CurrentUserDep
@@ -1156,26 +1156,12 @@ async def list_organizations(
     Design §3.6: a contract with zero active gene atoms is not "valid" — the
     org is excluded from the picker for that user.
     """
-    stmt = (
-        select(Organization)
-        .join(
-            OrganizationContract,
-            OrganizationContract.organization_id == Organization.id,
-        )
-        .where(
-            OrganizationContract.user_id == current_user.user_id,
-            OrganizationContract.deleted_at.is_(None),
-            Organization.deleted_at.is_(None),
-            exists(
-                select(OrganizationContractGene.id).where(
-                    OrganizationContractGene.contract_id
-                    == OrganizationContract.id,
-                    OrganizationContractGene.deleted_at.is_(None),
-                )
-            ),
-        )
-        .order_by(Organization.created_at)
-    )
+    from app.core.permissions import active_org_ids
+
+    stmt = select(Organization).where(Organization.deleted_at.is_(None))
+    if not current_user.is_super_admin:
+        stmt = stmt.where(Organization.id.in_(active_org_ids(current_user.user_id)))
+    stmt = stmt.order_by(Organization.created_at)
     page = await paginate_offset(db, stmt, offset, min(limit, 200))
     items = [_org_out(o) for o in page.items]
     return OffsetPage(

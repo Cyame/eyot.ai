@@ -21,6 +21,7 @@ import uuid
 
 import pytest
 from pydantic import ValidationError as PydanticValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.testclient import TestClient
 
@@ -56,10 +57,13 @@ def auth_token(client: TestClient) -> str:
 
 class TestBaseClassSlugRename:
     @pytest.mark.asyncio
-    async def test_rename_success(
-        self, client: TestClient, auth_token: str, session: AsyncSession
-    ) -> None:
-        bc = BaseClass(slug=f"bc-old-{_uid()}", name="Old BC", scope="org")
+    async def test_rename_success(self, client: TestClient, auth_token: str, session: AsyncSession) -> None:
+        bc = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+            slug=f"bc-old-{_uid()}",
+            name="Old BC",
+            scope="org",
+        )
         session.add(bc)
         await session.commit()
         new_slug = f"bc-new-{_uid()}"
@@ -73,10 +77,13 @@ class TestBaseClassSlugRename:
         assert resp.json()["slug"] == new_slug
 
     @pytest.mark.asyncio
-    async def test_rename_same_slug_noop(
-        self, client: TestClient, auth_token: str, session: AsyncSession
-    ) -> None:
-        bc = BaseClass(slug=f"bc-same-{_uid()}", name="BC", scope="org")
+    async def test_rename_same_slug_noop(self, client: TestClient, auth_token: str, session: AsyncSession) -> None:
+        bc = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+            slug=f"bc-same-{_uid()}",
+            name="BC",
+            scope="org",
+        )
         session.add(bc)
         await session.commit()
 
@@ -90,11 +97,19 @@ class TestBaseClassSlugRename:
         assert resp.json()["name"] == "Renamed"
 
     @pytest.mark.asyncio
-    async def test_rename_conflict_409(
-        self, client: TestClient, auth_token: str, session: AsyncSession
-    ) -> None:
-        bc_a = BaseClass(slug=f"bc-a-{_uid()}", name="A", scope="org")
-        bc_b = BaseClass(slug=f"bc-b-{_uid()}", name="B", scope="org")
+    async def test_rename_conflict_409(self, client: TestClient, auth_token: str, session: AsyncSession) -> None:
+        bc_a = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+            slug=f"bc-a-{_uid()}",
+            name="A",
+            scope="org",
+        )
+        bc_b = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+            slug=f"bc-b-{_uid()}",
+            name="B",
+            scope="org",
+        )
         session.add_all([bc_a, bc_b])
         await session.commit()
 
@@ -109,9 +124,7 @@ class TestBaseClassSlugRename:
         assert body["message_key"] == "errors.base_class.slug_taken"
 
     @pytest.mark.asyncio
-    async def test_system_scope_patch_403(
-        self, client: TestClient, auth_token: str, session: AsyncSession
-    ) -> None:
+    async def test_system_scope_patch_403(self, client: TestClient, auth_token: str, session: AsyncSession) -> None:
         bc = BaseClass(slug=f"bc-sys-{_uid()}", name="Sys", scope="system")
         session.add(bc)
         await session.commit()
@@ -133,7 +146,12 @@ class TestBaseClassSlugRename:
         entity_factory,
     ) -> None:
         old_slug = f"bc-ref-{_uid()}"
-        bc = BaseClass(slug=old_slug, name="Ref", scope="org")
+        bc = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+            slug=old_slug,
+            name="Ref",
+            scope="org",
+        )
         session.add(bc)
         await session.flush()
         entity = await entity_factory(preset_slug=old_slug)
@@ -148,9 +166,7 @@ class TestBaseClassSlugRename:
         body = resp.json()
         assert body["error_code"] == "base_class.slug_in_use"
         assert body["message_key"] == "errors.base_class.slug_in_use"
-        assert body["details"]["blocking_entities"] == [
-            {"id": entity.id, "slug": entity.slug, "deleted": False}
-        ]
+        assert body["details"]["blocking_entities"] == [{"id": entity.id, "slug": entity.slug, "deleted": False}]
 
     @pytest.mark.asyncio
     async def test_soft_deleted_entity_reference_blocks(
@@ -161,7 +177,12 @@ class TestBaseClassSlugRename:
         entity_factory,
     ) -> None:
         old_slug = f"bc-del-{_uid()}"
-        bc = BaseClass(slug=old_slug, name="Ref", scope="org")
+        bc = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+            slug=old_slug,
+            name="Ref",
+            scope="org",
+        )
         session.add(bc)
         await session.flush()
         entity = await entity_factory(preset_slug=old_slug)
@@ -180,9 +201,7 @@ class TestBaseClassSlugRename:
         assert blocking[0]["deleted"] is True
 
     @pytest.mark.asyncio
-    async def test_builtin_preset_slug_immutable(
-        self, client: TestClient, auth_token: str
-    ) -> None:
+    async def test_builtin_preset_slug_immutable(self, client: TestClient, auth_token: str) -> None:
         """Builtin presets are read-only even for a super-admin caller."""
         resp = client.get("/api/v1/base-classes/fox", headers=_auth(auth_token))
         assert resp.status_code == 200, resp.text
@@ -265,9 +284,7 @@ class TestEntitySlugRename:
         body = resp.json()
         assert body["error_code"] == "entity.slug_in_use"
         assert body["message_key"] == "errors.entity.slug_in_use"
-        assert body["details"]["instances"] == [
-            {"id": inst.id, "deleted": False}
-        ]
+        assert body["details"]["instances"] == [{"id": inst.id, "deleted": False}]
 
     @pytest.mark.asyncio
     async def test_composer_message_target_entity_blocks(
@@ -337,9 +354,7 @@ class TestEntitySlugRename:
         assert resp.status_code == 409, resp.text
         body = resp.json()
         assert body["error_code"] == "entity.slug_in_use"
-        assert body["details"]["instances"] == [
-            {"id": inst.id, "deleted": True}
-        ]
+        assert body["details"]["instances"] == [{"id": inst.id, "deleted": True}]
         assert body["details"]["composer_messages"]["count"] == 1
         assert body["details"]["composer_messages"]["message_ids"] == [msg.id]
 
@@ -412,7 +427,12 @@ class TestExplicitNullSlugNoop:
         entity_factory,
     ) -> None:
         if resource == "base_class":
-            row = BaseClass(slug=f"bc-null-{_uid()}", name="BC", scope="org")
+            row = BaseClass(
+                organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+                slug=f"bc-null-{_uid()}",
+                name="BC",
+                scope="org",
+            )
             session.add(row)
             await session.commit()
             path = f"/api/v1/base-classes/{row.id}"
@@ -440,9 +460,7 @@ class TestExplicitNullSlugNoop:
 
 class TestOrganizationSlugRename:
     @pytest.mark.asyncio
-    async def test_rename_success(
-        self, client: TestClient, auth_token: str, session: AsyncSession
-    ) -> None:
+    async def test_rename_success(self, client: TestClient, auth_token: str, session: AsyncSession) -> None:
         org = Organization(slug=f"org-old-{_uid()}", name="Org")
         session.add(org)
         await session.commit()
@@ -457,9 +475,7 @@ class TestOrganizationSlugRename:
         assert resp.json()["slug"] == new_slug
 
     @pytest.mark.asyncio
-    async def test_default_slug_forbidden_403(
-        self, client: TestClient, auth_token: str, session: AsyncSession
-    ) -> None:
+    async def test_default_slug_forbidden_403(self, client: TestClient, auth_token: str, session: AsyncSession) -> None:
         org = Organization(slug=f"org-x-{_uid()}", name="X")
         session.add(org)
         await session.commit()
@@ -500,9 +516,7 @@ class TestOrganizationSlugRename:
             json={"slug": "renamed"},
         )
         assert resp_default.status_code == 403, resp_default.text
-        assert (
-            resp_default.json()["error_code"] == "organization.default_slug_readonly"
-        )
+        assert resp_default.json()["error_code"] == "organization.default_slug_readonly"
 
         resp_by_id = client.patch(
             f"/api/v1/organizations/{default_org.id}",
@@ -513,9 +527,7 @@ class TestOrganizationSlugRename:
         assert resp_by_id.json()["error_code"] == "organization.default_slug_readonly"
 
     @pytest.mark.asyncio
-    async def test_rename_conflict_409(
-        self, client: TestClient, auth_token: str, session: AsyncSession
-    ) -> None:
+    async def test_rename_conflict_409(self, client: TestClient, auth_token: str, session: AsyncSession) -> None:
         org_a = Organization(slug=f"org-a-{_uid()}", name="A")
         org_b = Organization(slug=f"org-b-{_uid()}", name="B")
         session.add_all([org_a, org_b])
@@ -546,9 +558,7 @@ _BAD_KEBAB_SLUGS = (
 
 class TestKebabValidation:
     @pytest.mark.asyncio
-    async def test_base_class_create_rejects_bad_slugs(
-        self, client: TestClient, auth_token: str
-    ) -> None:
+    async def test_base_class_create_rejects_bad_slugs(self, client: TestClient, auth_token: str) -> None:
         for bad in _BAD_KEBAB_SLUGS:
             resp = client.post(
                 "/api/v1/base-classes",
@@ -559,9 +569,7 @@ class TestKebabValidation:
             assert resp.json()["error_code"] == "validation_error"
 
     @pytest.mark.asyncio
-    async def test_entity_create_rejects_bad_slugs(
-        self, client: TestClient, auth_token: str
-    ) -> None:
+    async def test_entity_create_rejects_bad_slugs(self, client: TestClient, auth_token: str) -> None:
         for bad in _BAD_KEBAB_SLUGS:
             resp = client.post(
                 "/api/v1/entities",
@@ -572,9 +580,7 @@ class TestKebabValidation:
             assert resp.json()["error_code"] == "validation_error"
 
     @pytest.mark.asyncio
-    async def test_organization_create_rejects_bad_slugs(
-        self, client: TestClient, auth_token: str
-    ) -> None:
+    async def test_organization_create_rejects_bad_slugs(self, client: TestClient, auth_token: str) -> None:
         for bad in _BAD_KEBAB_SLUGS:
             resp = client.post(
                 "/api/v1/organizations",
@@ -585,9 +591,7 @@ class TestKebabValidation:
             assert resp.json()["error_code"] == "validation_error"
 
     @pytest.mark.asyncio
-    async def test_workspace_create_rejects_bad_slugs(
-        self, client: TestClient, auth_token: str
-    ) -> None:
+    async def test_workspace_create_rejects_bad_slugs(self, client: TestClient, auth_token: str) -> None:
         for bad in _BAD_KEBAB_SLUGS:
             resp = client.post(
                 "/api/v1/workspaces",
@@ -606,7 +610,12 @@ class TestKebabValidation:
         entity_factory,
         workspace_factory,
     ) -> None:
-        bc = BaseClass(slug=f"bc-kebab-{_uid()}", name="BC", scope="org")
+        bc = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
+            slug=f"bc-kebab-{_uid()}",
+            name="BC",
+            scope="org",
+        )
         entity = await entity_factory()
         org = Organization(slug=f"org-kebab-{_uid()}", name="Org")
         workspace = await workspace_factory(slug=f"ws-kebab-{_uid()}")
@@ -639,9 +648,7 @@ class TestKebabValidation:
             )
             assert resp.status_code == 422, f"ws slug={bad!r} -> {resp.status_code}"
 
-    def test_create_accepts_valid_kebab(
-        self, client: TestClient, auth_token: str
-    ) -> None:
+    def test_create_accepts_valid_kebab(self, client: TestClient, auth_token: str) -> None:
         resp = client.post(
             "/api/v1/organizations",
             headers=_auth(auth_token),

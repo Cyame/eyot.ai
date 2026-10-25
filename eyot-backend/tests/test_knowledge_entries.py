@@ -142,7 +142,8 @@ class TestKnowledgeCrudPermission:
             client, session, create_org_bundle, atoms=("can_view_workspace",)
         )
         resp = _create_entry(
-            client, token, bundle.org.id, key=f"k-{uuid.uuid4().hex[:6]}", scope="org"
+            client, token, bundle.org.id, key=f"k-{uuid.uuid4().hex[:6]}", scope="org",
+            organization_id=bundle.org.id,
         )
         assert resp.status_code == 403
         assert resp.json()["error_code"] == "permission.denied"
@@ -347,8 +348,8 @@ class TestKnowledgeCrud:
             f"/api/v1/knowledge/{entry_id}",
             headers={**_auth(b_token), "X-Organization-Id": b_bundle.org.id},
         )
-        assert resp.status_code == 404
-        assert resp.json()["error_code"] == "knowledge.not_found"
+        assert resp.status_code == 403
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
 
 class TestKnowledgeListOrgIsolation:

@@ -72,45 +72,8 @@ async def _ensure_org_contract(db: DB, *, organization_id: str, user_id: str) ->
     Auto-creates a view-only OrgContract when missing (mirrors the v4.0
     data-migration fallback).
     """
-    existing = await db.execute(
-        select(OrganizationContract).where(
-            OrganizationContract.organization_id == organization_id,
-            OrganizationContract.user_id == user_id,
-            OrganizationContract.deleted_at.is_(None),
-        )
-    )
-    contract = existing.scalar_one_or_none()
-    if contract is None:
-        contract = OrganizationContract(
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        db.add(contract)
-        await db.flush()
-    view_gene = (
-        await db.execute(
-            select(UserGene).where(
-                UserGene.slug == "can_view_workspace",
-                UserGene.deleted_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if view_gene is not None:
-        link = await db.execute(
-            select(OrganizationContractGene).where(
-                OrganizationContractGene.contract_id == contract.id,
-                OrganizationContractGene.user_gene_id == view_gene.id,
-                OrganizationContractGene.deleted_at.is_(None),
-            )
-        )
-        if link.scalar_one_or_none() is None:
-            db.add(
-                OrganizationContractGene(
-                    contract_id=contract.id,
-                    user_gene_id=view_gene.id,
-                )
-            )
-            await db.flush()
+    from app.core.permissions import require_org_access
+    await require_org_access(db, user_id, organization_id)
 
 
 async def _contract_out(db: DB, contract: NamespaceContract) -> NamespaceContractOut:

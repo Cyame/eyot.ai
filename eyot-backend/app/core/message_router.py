@@ -22,7 +22,7 @@ from app.core.passages import find_active_passage_between
 from app.models.entity import Entity
 from app.models.instance import Instance, InstanceStatus
 from app.models.loop_state import InstanceLoopState, LoopStatus
-from app.models.workspace import Membership
+from app.models.workspace import Membership, Workspace
 from app.schemas.internal import DeliveryMode
 from app.schemas.slash import Directive
 
@@ -52,9 +52,7 @@ def _turn_text_for_directive(directive: Directive, general_text: str | None) -> 
     return turn_text
 
 
-async def _delivery_mode_for_instance(
-    session: AsyncSession, instance_id: str
-) -> DeliveryMode:
+async def _delivery_mode_for_instance(session: AsyncSession, instance_id: str) -> DeliveryMode:
     """V47-1 default: loop ``running`` → soft_inject; idle/missing → wake."""
     result = await session.execute(
         select(InstanceLoopState).where(
@@ -113,10 +111,7 @@ async def _route_to_cerebellum(
     # V47-8 template reply: composer transcript stores plaintext (same as the
     # legacy stub and user messages), so no i18n message_key here; API-level
     # errors are the only surface that carries message_keys.
-    template_reply = (
-        f"@{directive.target_entity} 尚未连接通道，消息已转交小脑。"
-        "请先在拓扑中连接通道后再试。"
-    )
+    template_reply = f"@{directive.target_entity} 尚未连接通道，消息已转交小脑。请先在拓扑中连接通道后再试。"
     await append_composer_message(
         session,
         workspace_id=workspace_id,
@@ -162,6 +157,7 @@ async def route_message(
     result = await session.execute(
         select(Entity).where(
             Entity.slug == directive.target_entity,
+            Entity.namespace_id == select(Workspace.namespace_id).where(Workspace.id == workspace_id).scalar_subquery(),
             Entity.deleted_at.is_(None),
         )
     )
@@ -201,11 +197,7 @@ async def route_message(
         ]
 
     sender = await session.get(Membership, from_membership_id)
-    sender_is_user = (
-        sender is not None
-        and sender.deleted_at is None
-        and sender.user_id is not None
-    )
+    sender_is_user = sender is not None and sender.deleted_at is None and sender.user_id is not None
     author_user_id = sender.user_id if sender_is_user and sender is not None else None
 
     results: list[MessageDeliveryResult] = []

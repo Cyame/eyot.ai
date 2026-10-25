@@ -107,7 +107,7 @@ class TestCrossOrgCapabilityAttach:
         )
         assert attach.status_code == 403
         assert "error_code" in attach.json()
-        assert attach.json()["error_code"] == "permission.denied"
+        assert attach.json()["error_code"] == "organization.not_a_member"
 
     @pytest.mark.asyncio
     async def test_attach_system_capability_to_org_a_base_class_allowed(
@@ -196,7 +196,7 @@ class TestCrossOrgCapabilityAttach:
         )
         assert detach.status_code == 403
         assert "error_code" in detach.json()
-        assert detach.json()["error_code"] == "permission.denied"
+        assert detach.json()["error_code"] == "organization.not_a_member"
 
 
 class TestCrossOrgAiGeneAttach:
@@ -242,7 +242,7 @@ class TestCrossOrgAiGeneAttach:
         )
         assert attach.status_code == 403
         assert "error_code" in attach.json()
-        assert attach.json()["error_code"] == "permission.denied"
+        assert attach.json()["error_code"] == "organization.not_a_member"
 
     @pytest.mark.asyncio
     async def test_attach_system_ai_gene_to_org_a_base_class_allowed(
@@ -329,7 +329,7 @@ class TestCrossOrgAiGeneAttach:
         )
         assert detach.status_code == 403
         assert "error_code" in detach.json()
-        assert detach.json()["error_code"] == "permission.denied"
+        assert detach.json()["error_code"] == "organization.not_a_member"
 
 
 class TestBaseClassUpdateDeleteBoundary:
@@ -364,8 +364,8 @@ class TestBaseClassUpdateDeleteBoundary:
             headers=headers,
             json={"description": "cross-org edit"},
         )
-        assert patch.status_code == 404
-        assert patch.json()["error_code"] == "base_class.not_found"
+        assert patch.status_code == 403
+        assert patch.json()["error_code"] == "organization.mismatch"
 
     @pytest.mark.asyncio
     async def test_delete_org_b_base_class_from_org_a_context_returns_404(
@@ -395,5 +395,5 @@ class TestBaseClassUpdateDeleteBoundary:
             f"/api/v1/base-classes/{bc_b.id}",
             headers=headers,
         )
-        assert delete.status_code == 404
-        assert delete.json()["error_code"] == "base_class.not_found"
+        assert delete.status_code == 403
+        assert delete.json()["error_code"] == "organization.mismatch"

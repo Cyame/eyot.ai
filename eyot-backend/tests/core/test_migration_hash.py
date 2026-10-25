@@ -126,7 +126,7 @@ class TestComputeEntityMigrationHash:
         emp = await entity_factory(system_prompt="hello")
         for name in ("bar", "foo"):
             cap = await upsert_capability(
-                session, name=name, cap_type="skill", description=name
+                session, scope="system", name=name, cap_type="skill", description=name
             )
             await attach_entity_capability(
                 session, entity_id=emp.id, capability_id=cap.id

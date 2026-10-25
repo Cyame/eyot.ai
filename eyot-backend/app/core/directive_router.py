@@ -16,7 +16,7 @@ from app.core.message_router import MessageDeliveryResult, route_message
 from app.core.preset_registry import is_control_command, is_learning_command
 from app.core.slash_parser import parse_turn
 from app.models.entity import Entity
-from app.models.workspace import Membership
+from app.models.workspace import Membership, Workspace
 from app.schemas.slash import Directive
 
 
@@ -166,6 +166,8 @@ async def route_turn(
             result = await session.execute(
                 select(Entity).where(
                     Entity.slug == target_slug,
+                    Entity.namespace_id
+                    == select(Workspace.namespace_id).where(Workspace.id == workspace_id).scalar_subquery(),
                     Entity.deleted_at.is_(None),
                 )
             )
@@ -262,6 +264,7 @@ async def _route_control_directive(
     emp_result = await session.execute(
         select(Entity).where(
             Entity.slug == target_slug,
+            Entity.namespace_id == select(Workspace.namespace_id).where(Workspace.id == workspace_id).scalar_subquery(),
             Entity.deleted_at.is_(None),
         )
     )
@@ -350,6 +353,7 @@ async def _route_learning_directive(
     emp_result = await session.execute(
         select(Entity).where(
             Entity.slug == target_slug,
+            Entity.namespace_id == select(Workspace.namespace_id).where(Workspace.id == workspace_id).scalar_subquery(),
             Entity.deleted_at.is_(None),
         )
     )

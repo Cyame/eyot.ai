@@ -159,7 +159,7 @@ async def test_live_status_rejects_non_member_workspace(
     )
 
     assert response.status_code == 403
-    assert response.json()["error_code"] == "permission.denied"
+    assert response.json()["error_code"] == "organization.not_a_member"
 
 
 @pytest.mark.asyncio
@@ -167,10 +167,12 @@ async def test_live_status_returns_empty_for_empty_workspace(
     client: TestClient,
     phase9_auth_token: str,
     workspace_factory,
+    session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An workspace with no active memberships returns an empty list."""
     workspace = await workspace_factory()
+    await session.commit()
 
     # The fixture user is the DB's first registrant (super-admin), which
     # passes the v4.0 permission check without any contract grant.

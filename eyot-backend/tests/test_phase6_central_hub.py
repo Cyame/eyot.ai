@@ -492,4 +492,4 @@ class TestPermissions:
             headers=nonmember_h,
         )
         assert resp.status_code == 403
-        assert resp.json()["error_code"] == "permission.denied"
+        assert resp.json()["error_code"] == "organization.not_a_member"

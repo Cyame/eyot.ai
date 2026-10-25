@@ -90,10 +90,10 @@ class TestAiGeneCrossOrgBoundary:
             json={"base_class_id": bc_b.id},
         )
         assert attach.status_code == 403, attach.text
-        assert attach.json()["error_code"] == "permission.denied"
+        assert attach.json()["error_code"] == "organization.not_a_member"
 
     @pytest.mark.asyncio
-    async def test_attach_org_a_gene_to_system_base_class_allowed(
+    async def test_attach_org_a_gene_to_system_base_class_forbidden(
         self,
         client: TestClient,
         session: AsyncSession,
@@ -164,7 +164,7 @@ class TestAiGeneCrossOrgBoundary:
             headers={**_auth(member_token), "X-Organization-Id": bundle_a.org.id},
         )
         assert detach.status_code == 403, detach.text
-        assert detach.json()["error_code"] == "permission.denied"
+        assert detach.json()["error_code"] == "organization.not_a_member"
 
         # Junction must survive: the gate blocks before any soft-delete.
         link = (

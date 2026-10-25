@@ -69,7 +69,7 @@ class TestNamespaceContractGates:
             },
         )
         assert resp.status_code == 403
-        assert resp.json()["error_code"] == "permission.denied"
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
     @pytest.mark.asyncio
     async def test_member_cannot_list_contracts_without_view(
@@ -86,7 +86,7 @@ class TestNamespaceContractGates:
             f"/api/v1/namespaces/{ns.id}/contracts", headers=_auth(member_token)
         )
         assert resp.status_code == 403
-        assert resp.json()["error_code"] == "permission.denied"
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
     @pytest.mark.asyncio
     async def test_member_with_can_manage_namespace_can_create_contract(
@@ -158,7 +158,7 @@ class TestCreateWorkspaceGate:
             json={"slug": f"audit-ws-{uuid.uuid4().hex[:6]}", "name": "Audit", "namespace_id": ns.id},
         )
         assert resp.status_code == 403
-        assert resp.json()["error_code"] == "permission.denied"
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
     @pytest.mark.asyncio
     async def test_member_with_can_manage_workspace_can_create(

@@ -443,7 +443,7 @@ class TestPromote:
                 name="already-there",
                 type="skill",
                 description="from reap",
-                created_via="reap",
+                created_via="reap", scope="system",
             )
         )
         await session.commit()
@@ -748,7 +748,7 @@ class TestCombine:
         for name in names:
             session.add(CapabilityMarketEntry(
                 name=name, type="skill", description=f"Test {name}",
-                created_via="manual",
+                created_via="manual", scope="system",
             ))
 
     async def _seed_capabilities_async(self, session: AsyncSession, names: list[str]) -> None:

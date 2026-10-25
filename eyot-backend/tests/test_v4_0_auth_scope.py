@@ -65,7 +65,7 @@ class TestRequirePermission:
             await require_workspace_permission(
                 session, user.id, workspace.id, "can_view_workspace"
             )
-        assert exc.value.error_code == "permission.denied"
+        assert exc.value.error_code == "organization.not_a_member"
 
     @pytest.mark.asyncio
     async def test_namespace_union_adds_atoms(
@@ -278,7 +278,7 @@ class TestOverlayJunction:
 
         entity = await entity_factory()
         cap = await upsert_capability(
-            session, name=f"v40-skill-{uuid.uuid4().hex[:6]}", cap_type="skill"
+            session, scope="system", name=f"v40-skill-{uuid.uuid4().hex[:6]}", cap_type="skill"
         )
         await attach_entity_capability(
             session, entity_id=entity.id, capability_id=cap.id

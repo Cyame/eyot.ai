@@ -78,6 +78,16 @@ async def test_inject_enqueue_returns_202_pending_row_and_event(
     inst = await instance_factory(workspace_id=ws.id, status="running")
     await create_org_bundle(user_id, workspace=ws)
 
+    from app.models.ai_gene import AiGene
+    from app.models.capability_market import CapabilityMarketEntry
+    from app.models.organization import Namespace
+    ns = await session.get(Namespace, ws.namespace_id)
+    gene = AiGene(slug="injected-gene", name="Injected gene", scope="org", organization_id=ns.org_id)
+    cap = CapabilityMarketEntry(name="injected-capability", type="skill", created_via="manual",
+                                scope="org", organization_id=ns.org_id)
+    session.add_all([gene, cap])
+    await session.commit()
+
     resp = _post_inject(
         client,
         inst.id,
@@ -89,8 +99,8 @@ async def test_inject_enqueue_returns_202_pending_row_and_event(
             "content_refs": [
                 {"scope": "hub", "path": "shared/x.md", "label": "x"},
             ],
-            "gene_ids": ["gene-1"],
-            "capability_ids": ["cap-1"],
+            "gene_ids": [gene.id],
+            "capability_ids": [cap.id],
         },
     )
     assert resp.status_code == 202, resp.text
@@ -106,8 +116,8 @@ async def test_inject_enqueue_returns_202_pending_row_and_event(
     assert row.status == "pending"
     assert row.kind == "gene_inject"
     assert row.delivery_mode == "soft_inject"
-    assert row.payload["gene_ids"] == ["gene-1"]
-    assert row.payload["capability_ids"] == ["cap-1"]
+    assert row.payload["gene_ids"] == [gene.id]
+    assert row.payload["capability_ids"] == [cap.id]
     assert row.payload["content_refs"] == [
         {"scope": "hub", "path": "shared/x.md", "label": "x"},
     ]
@@ -129,7 +139,7 @@ async def test_inject_enqueue_returns_202_pending_row_and_event(
         )
     ).scalar_one()
     assert learning_ev.resource_id == inst.id
-    assert learning_ev.payload["gene_ids"] == ["gene-1"]
+    assert learning_ev.payload["gene_ids"] == [gene.id]
 
 
 async def test_inject_enqueue_404_for_missing_instance(

@@ -1033,6 +1033,37 @@
       "model_not_set": "Planet hub model is not set - pick a model for the provider",
       "provider_unavailable": "Planet hub provider is missing or disabled",
       "empty_response": "Planet hub returned an empty description"
+    },
+    "organization": {
+      "mismatch": "The organization context does not match this resource.",
+      "not_a_member": "You do not have access to this organization.",
+      "context_required": "Select an organization first."
+    },
+    "resource": {
+      "scope_mismatch": "The referenced resources belong to different scopes.",
+      "scope_missing": "Resource ownership is missing."
+    },
+    "auth": {
+      "route_unclassified": "This operation has no authorization policy.",
+      "identity_required": "Instance credentials are required.",
+      "super_admin_required": "Platform administrator privileges are required."
+    },
+    "scope": {
+      "system_readonly": "System resources are read-only.",
+      "system_create_forbidden": "System resources are managed by the platform.",
+      "organization_required": "Tenant resources require an organization."
+    },
+    "user_gene": {
+      "builtin_immutable": "Built-in permission identifiers cannot be changed."
+    },
+    "capability": {
+      "name_taken": "This capability name is unavailable."
+    },
+    "namespace": {
+      "mismatch": "The namespace does not match this resource."
+    },
+    "permission": {
+      "denied": "You do not have permission for this operation."
     }
   },
   "onboarding": {

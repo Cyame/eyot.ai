@@ -199,7 +199,11 @@ class TestAiGenes:
             headers=headers,
         )
         assert by_slug.status_code == 200
-        bc = client.get("/api/v1/base-classes", headers=headers).json()["items"][0]
+        from app.models.base_class import BaseClass
+        owned = BaseClass(slug="owned-binding", name="Owned template", scope="org", organization_id=bundle.org.id)
+        session.add(owned)
+        await session.commit()
+        bc = {"id": owned.id}
         attach = client.post(
             f"/api/v1/ai-genes/{gene_id}/attach-base-class",
             headers=headers,

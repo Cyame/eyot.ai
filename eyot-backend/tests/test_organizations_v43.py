@@ -157,8 +157,8 @@ class TestGetOrganization:
         outsider_token, _ = _register(client, "get-out", "get-out@test.com")
 
         resp = client.get(f"/api/v1/organizations/{org['id']}", headers=_auth(outsider_token))
-        assert resp.status_code == 404
-        assert resp.json()["error_code"] == "organization.not_found"
+        assert resp.status_code == 403
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
     def test_missing_org_404(self, client: TestClient) -> None:
         _register(client, "get-admin3", "get-admin3@test.com")
@@ -187,8 +187,8 @@ class TestGetOrganization:
         resp = client.get(
             f"/api/v1/organizations/{org['id']}", headers=_auth(zero_token)
         )
-        assert resp.status_code == 404
-        assert resp.json()["error_code"] == "organization.not_found"
+        assert resp.status_code == 403
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
 
 class TestPatchOrganization:
@@ -251,7 +251,7 @@ class TestPatchOrganization:
             headers=_auth(outsider_token),
             json={"name": "Nope"},
         )
-        assert resp.status_code == 404
+        assert resp.status_code == 403
 
 
 class TestDeleteOrganization:
@@ -390,7 +390,7 @@ class TestDeleteOrganization:
             f"/api/v1/organizations/{org['id']}",
             headers=_auth(outsider_token),
         )
-        assert resp.status_code == 404
+        assert resp.status_code == 403
 
 
 class TestProxyFields:
@@ -571,7 +571,7 @@ class TestCurrentOrgDependency:
     async def test_no_header_single_contract_resolves(self, session: AsyncSession) -> None:
         from app.api.deps import get_current_org
         from app.core.gene_atoms import ensure_atom_genes
-        from app.core.org_contract import ensure_org_contract
+        from app.core.org_contract import ensure_org_contract, grant_atoms
         from app.models.organization import Organization
 
         user_id = await self._make_user(session)
@@ -579,7 +579,8 @@ class TestCurrentOrgDependency:
         session.add(org)
         await session.flush()
         await ensure_atom_genes(session)
-        await ensure_org_contract(session, organization_id=org.id, user_id=user_id)
+        contract = await ensure_org_contract(session, organization_id=org.id, user_id=user_id)
+        await grant_atoms(session, contract.id, ("can_view_workspace",))
         await session.commit()
 
         cu = CurrentUser(user_id=user_id, is_super_admin=False, token="t")
@@ -810,14 +811,15 @@ class TestOrgScopedProviders:
             f"/api/v1/organizations/{org['id']}/providers",
             headers=_auth(outsider_token),
         )
-        assert resp.status_code == 404
+        assert resp.status_code == 403
 
-    def test_default_alias_still_works(self, client: TestClient) -> None:
+    async def test_default_alias_still_works(self, client: TestClient, create_org_bundle) -> None:
         """/default/* provider routes keep working: reads for any logged-in
         user, writes super-admin only."""
         _register(client, "osp-df-sa", "osp-df-sa@t.co")
-        owner_token, _ = _register(client, "osp-df-own", "osp-df-own@t.co")
+        owner_token, owner_id = _register(client, "osp-df-own", "osp-df-own@t.co")
 
+        await create_org_bundle(owner_id, atoms=("can_view_workspace",))
         listed = client.get(
             "/api/v1/organizations/default/providers", headers=_auth(owner_token)
         )
@@ -829,4 +831,4 @@ class TestOrgScopedProviders:
             json=self._provider_payload("df-gw"),
         )
         assert resp.status_code == 403
-        assert resp.json()["error_code"] == "auth.super_admin_required"
+        assert resp.json()["error_code"] == "permission.denied"

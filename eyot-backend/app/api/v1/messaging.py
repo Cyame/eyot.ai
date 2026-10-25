@@ -39,6 +39,10 @@ async def list_memberships(
         .where(Membership.deleted_at.is_(None), Membership.workspace_id == workspace_id)
         .order_by(Membership.created_at)
     )
+    from sqlalchemy import or_
+
+    from app.core.list_scope import valid_instance_ids
+    query = query.where(or_(Membership.instance_id.is_(None), Membership.instance_id.in_(valid_instance_ids())))
     if kind == "user":
         query = query.where(Membership.user_id.is_not(None))
     elif kind == "instance":
@@ -114,26 +118,9 @@ async def create_membership(
         existing.deleted_at = None
         existing.posx = body.posx
         existing.posy = body.posy
-        if body.user_id is not None:
-            from app.core.namespace_contract import ensure_namespace_contract
-
-            await ensure_namespace_contract(
-                db,
-                namespace_id=workspace.namespace_id,
-                user_id=body.user_id,
-            )
         await db.commit()
         await db.refresh(existing)
         return existing
-
-    if body.user_id is not None:
-        from app.core.namespace_contract import ensure_namespace_contract
-
-        await ensure_namespace_contract(
-            db,
-            namespace_id=workspace.namespace_id,
-            user_id=body.user_id,
-        )
 
     membership = Membership(
         workspace_id=body.workspace_id,
@@ -291,6 +278,14 @@ async def list_passages(
         .where(Passage.deleted_at.is_(None), Passage.workspace_id == workspace_id)
         .order_by(Passage.created_at)
     )
+    from sqlalchemy import or_
+
+    from app.core.list_scope import valid_instance_ids
+    members = select(Membership.id).where(
+        Membership.workspace_id == workspace_id, Membership.deleted_at.is_(None),
+        or_(Membership.instance_id.is_(None), Membership.instance_id.in_(valid_instance_ids())),
+    )
+    query = query.where(Passage.from_membership_id.in_(members), Passage.to_membership_id.in_(members))
     return await paginate_offset(db, query, offset, limit)
 
 

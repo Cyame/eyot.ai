@@ -240,6 +240,10 @@ async def list_meetings(
     offset: int = Query(0, ge=0),
 ) -> OffsetPage:
     stmt = select(Meeting).where(Meeting.deleted_at.is_(None))
+    from app.core.list_scope import list_workspace_ids
+
+    allowed_ws = await list_workspace_ids(db, current_user, x_organization_id, workspace_id=workspace_id)
+    stmt = stmt.where(Meeting.workspace_id.in_(allowed_ws))
     if workspace_id is not None:
         await require_meeting_read(
             db,
@@ -248,15 +252,7 @@ async def list_meetings(
             x_organization_id=x_organization_id,
         )
         stmt = stmt.where(Meeting.workspace_id == workspace_id)
-    else:
-        stmt = stmt.where(
-            Meeting.workspace_id.in_(
-                select(Membership.workspace_id).where(
-                    Membership.user_id == current_user.user_id,
-                    Membership.deleted_at.is_(None),
-                )
-            )
-        )
+
     stmt = stmt.order_by(Meeting.created_at.desc())
     page = await paginate_offset(db, stmt, offset, limit)
     return OffsetPage(

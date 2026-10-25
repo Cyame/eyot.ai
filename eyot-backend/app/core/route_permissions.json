@@ -1,0 +1,846 @@
+{
+  "account.get_account": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "account.update_account": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "account.change_password": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "ai_genes.list_ai_genes": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "ai_genes.get_ai_gene_by_slug": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "ai_genes.get_ai_gene": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "ai_genes.create_ai_gene": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "ai_genes.update_ai_gene": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "ai_genes.delete_ai_gene": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "ai_genes.attach_ai_gene_to_base_class": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "ai_genes.detach_ai_gene_from_base_class": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "auth.register": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "auth.login": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "auth.get_me": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "base_classes.list_base_classes": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "base_classes.get_provider_default": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "base_classes.update_provider_default": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "base_classes.attach_base_class_capability": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "base_classes.detach_base_class_capability_route": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "base_classes.attach_base_class_ai_gene_route": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "base_classes.detach_base_class_ai_gene_route": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "base_classes.get_base_class_by_slug": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "base_classes.create_base_class": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "base_classes.update_base_class": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "base_classes.delete_base_class": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "capability_market.list_capability_market": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "capability_market.get_capability_market_entry": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "capability_market.create_capability_market_entry": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "capability_market.update_capability_market_entry": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "capability_market.delete_capability_market_entry": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "central_hubs.read_central_hub": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.update_central_hub": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.list_files": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.get_file": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.create_file": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.update_file": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.delete_file": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.read_vault": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.list_vault_entries": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.archive_file_to_vault": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.restore_vault_entry": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.list_frontal_kanbans": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.create_frontal_kanban": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.update_frontal_kanban": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.delete_frontal_kanban": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.list_brainstem_schedules": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.create_brainstem_schedule": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.update_brainstem_schedule": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.delete_brainstem_schedule": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.read_cerebellum": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "central_hubs.update_cerebellum": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.restart_cerebellum": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "clone.clone_base_class_route": {
+    "audience": "tenant",
+    "permission": "can_clone_base_class"
+  },
+  "clone.clone_entity_route": {
+    "audience": "tenant",
+    "permission": "can_clone_entity"
+  },
+  "clone.clone_organization_route": {
+    "audience": "tenant",
+    "permission": "can_clone_organization"
+  },
+  "clone.clone_workspace_route": {
+    "audience": "tenant",
+    "permission": "can_clone_workspace"
+  },
+  "composer.list_mention_candidates": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "composer.list_composer_transcript": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "composer.composer_stream": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "deploy.stream_deploy_progress": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "deploy.deploy_snapshot": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "deploy.deploy_cancel": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "entities.list_entities": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "entities.get_entity": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "entities.create_entity": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "entities.update_entity": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "entities.attach_entity_capability_route": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "entities.detach_entity_capability_route": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "entities.attach_entity_ai_gene_route": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "entities.detach_entity_ai_gene_route": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "entities.delete_entity": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "events.list_events": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "harness.interrupt_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "harness.pause_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "harness.resume_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "harness.get_instance_status": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "harness.snapshot_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.list_instances": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "instances.get_instance": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "instances.create_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.update_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.delete_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.deploy_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.inject_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.start_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.restart_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.batch_restart_instances": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.instance_tunnel_status": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "instances.resolve_instance_knowledge": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "instances.stop_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "instances.fail_instance": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "internal.internal_emit_event": {
+    "audience": "instance",
+    "permission": null
+  },
+  "internal.internal_control_poll": {
+    "audience": "instance",
+    "permission": null
+  },
+  "internal.internal_control_ack": {
+    "audience": "instance",
+    "permission": null
+  },
+  "internal.internal_hub_read": {
+    "audience": "instance",
+    "permission": null
+  },
+  "internal.internal_hub_write": {
+    "audience": "instance",
+    "permission": null
+  },
+  "internal.internal_topology": {
+    "audience": "instance",
+    "permission": null
+  },
+  "internal.internal_report": {
+    "audience": "instance",
+    "permission": null
+  },
+  "knowledge.list_knowledge_entries": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "knowledge.get_knowledge_entry": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "knowledge.create_knowledge_entry": {
+    "audience": "tenant",
+    "permission": "can_manage_knowledge"
+  },
+  "knowledge.update_knowledge_entry": {
+    "audience": "tenant",
+    "permission": "can_manage_knowledge"
+  },
+  "knowledge.delete_knowledge_entry": {
+    "audience": "tenant",
+    "permission": "can_manage_knowledge"
+  },
+  "knowledge.list_knowledge_dimensions": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "knowledge.get_knowledge_dimension": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "knowledge.create_knowledge_dimension": {
+    "audience": "tenant",
+    "permission": "can_manage_knowledge"
+  },
+  "knowledge.update_knowledge_dimension": {
+    "audience": "tenant",
+    "permission": "can_manage_knowledge"
+  },
+  "knowledge.delete_knowledge_dimension": {
+    "audience": "tenant",
+    "permission": "can_manage_knowledge"
+  },
+  "learning.get_memory_summary": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "learning.distill_entity": {
+    "audience": "tenant",
+    "permission": "can_manage_capabilities"
+  },
+  "learning.get_learning_preset": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "learning.reap_instance": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "learning.promote_entity": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "learning.transmute_entity": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "learning.combine_capabilities": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "meetings.create_meeting": {
+    "audience": "tenant",
+    "permission": "can_manage_meetings"
+  },
+  "meetings.list_meetings": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "meetings.get_meeting": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "meetings_actions.start_meeting": {
+    "audience": "tenant",
+    "permission": "can_manage_meetings"
+  },
+  "meetings_actions.end_meeting": {
+    "audience": "tenant",
+    "permission": "can_manage_meetings"
+  },
+  "meetings_actions.cancel_meeting": {
+    "audience": "tenant",
+    "permission": "can_manage_meetings"
+  },
+  "memory.list_memories": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "memory.create_memory_entry": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "messaging.list_memberships": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "messaging.get_membership": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "messaging.create_membership": {
+    "audience": "tenant",
+    "permission": "can_manage_workspace"
+  },
+  "messaging.update_membership": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "messaging.delete_membership": {
+    "audience": "tenant",
+    "permission": "can_manage_workspace"
+  },
+  "messaging.list_passages": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "messaging.get_passage": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "messaging.create_passage": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "messaging.update_passage": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "messaging.delete_passage": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "messaging.send_message": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  },
+  "model_catalog.get_model_catalog": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "namespace_contracts.list_contracts": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "namespace_contracts.create_contract": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "namespace_contracts.update_contract": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "namespace_contracts.update_contract_atoms": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "namespace_contracts.delete_contract": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "namespaces.list_namespaces": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "namespaces.get_namespace": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "namespaces.create_namespace": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "namespaces.update_namespace": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "namespaces.delete_namespace": {
+    "audience": "tenant",
+    "permission": "can_manage_namespace"
+  },
+  "organizations.create_organization": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "organizations.get_default_organization": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_default_organization": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.list_providers": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.create_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.get_provider": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.delete_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.preview_provider_models": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.refresh_provider_models": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.test_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.set_default": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.get_system_hub": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_system_hub": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.get_cerebellum_defaults": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_cerebellum_defaults": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.list_org_providers": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.create_org_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.get_org_provider": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_org_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.delete_org_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.preview_org_provider_models": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.refresh_org_provider_models": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.test_org_provider": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.set_org_provider_default": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.get_org_system_hub": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_org_system_hub": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.get_org_cerebellum_defaults": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_org_cerebellum_defaults": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.list_organizations": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "organizations.get_organization": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.update_organization": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.delete_organization": {
+    "audience": "tenant",
+    "permission": "can_manage_organization"
+  },
+  "organizations.list_org_members": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "organizations.create_org_member": {
+    "audience": "tenant",
+    "permission": "can_manage_org_members"
+  },
+  "organizations.update_org_member_atoms": {
+    "audience": "tenant",
+    "permission": "can_manage_org_members"
+  },
+  "organizations.delete_org_member": {
+    "audience": "tenant",
+    "permission": "can_manage_org_members"
+  },
+  "provider_catalog.list_provider_catalog": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "provider_catalog.list_catalog_provider_models": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "system.get_system_dependencies": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "system_hub.generate_description": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "tunnel.tunnel_connect": {
+    "audience": "instance",
+    "permission": null
+  },
+  "user_genes.list_permission_keys": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "user_genes.list_user_genes": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "user_genes.get_user_gene_by_slug": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "user_genes.get_user_gene": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "user_genes.create_user_gene": {
+    "audience": "platform",
+    "permission": null
+  },
+  "user_genes.update_user_gene": {
+    "audience": "platform",
+    "permission": null
+  },
+  "user_genes.delete_user_gene": {
+    "audience": "platform",
+    "permission": null
+  },
+  "user_genes.attach_user_gene": {
+    "audience": "platform",
+    "permission": null
+  },
+  "user_genes.detach_user_gene": {
+    "audience": "platform",
+    "permission": null
+  },
+  "users.list_users": {
+    "audience": "platform",
+    "permission": null
+  },
+  "users.search_users": {
+    "audience": "authenticated",
+    "permission": null
+  },
+  "users.create_user": {
+    "audience": "platform",
+    "permission": null
+  },
+  "users.get_user": {
+    "audience": "platform",
+    "permission": null
+  },
+  "users.update_user": {
+    "audience": "platform",
+    "permission": null
+  },
+  "users.delete_user": {
+    "audience": "platform",
+    "permission": null
+  },
+  "users.set_user_identity": {
+    "audience": "platform",
+    "permission": null
+  },
+  "users.set_user_extra_genes": {
+    "audience": "platform",
+    "permission": null
+  },
+  "workspace_live_status.get_workspace_live_status": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "workspaces.list_workspaces": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "workspaces.get_workspace": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
+  },
+  "workspaces.create_workspace": {
+    "audience": "tenant",
+    "permission": "can_manage_workspace"
+  },
+  "workspaces.update_workspace": {
+    "audience": "tenant",
+    "permission": "can_manage_workspace"
+  },
+  "workspaces.delete_workspace": {
+    "audience": "tenant",
+    "permission": "can_manage_workspace"
+  },
+  "workspaces.introduce_entity": {
+    "audience": "tenant",
+    "permission": "can_operate_workspace"
+  }
+}

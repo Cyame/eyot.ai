@@ -267,7 +267,7 @@ class TestSelfConsistencyCheck:
     ) -> None:
         cap = await upsert_capability(
             session,
-            name=f"v493cap-{uuid.uuid4().hex[:8]}",
+            scope="system", name=f"v493cap-{uuid.uuid4().hex[:8]}",
             required_knowledge=required,
         )
         await attach_entity_capability(session, entity_id=entity_id, capability_id=cap.id)
@@ -376,7 +376,7 @@ class TestSelfConsistencyCheckGeneInlineCapability:
         # 1. Market capability declares a required-knowledge slug.
         cap = await upsert_capability(
             session,
-            name=f"v493req-{uuid.uuid4().hex[:8]}",
+            scope="system", name=f"v493req-{uuid.uuid4().hex[:8]}",
             required_knowledge=["secret-runbook"],
         )
         await session.commit()
@@ -449,7 +449,7 @@ class TestSelfConsistencyCheckGeneInlineCapability:
 
         cap = await upsert_capability(
             session,
-            name=f"v493reqc-{uuid.uuid4().hex[:8]}",
+            scope="system", name=f"v493reqc-{uuid.uuid4().hex[:8]}",
             required_knowledge=["secret-runbook"],
         )
         await session.commit()

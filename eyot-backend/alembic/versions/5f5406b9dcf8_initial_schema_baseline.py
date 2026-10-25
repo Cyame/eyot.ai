@@ -1,34 +1,174 @@
-"""initial schema baseline
+"""Initial schema baseline, frozen before the first post-baseline migration.
 
 Revision ID: 5f5406b9dcf8
 Revises:
-Create Date: 2026-08-17 10:04:09.263296
 
-Baseline created during the Cocoa → Eyot rename: the 35 incremental Alembic
-revisions were squashed into a single build-from-models migration. Uses
-``Base.metadata.create_all`` so SQLAlchemy topologically orders tables by
-foreign-key dependency (autogenerate's naive ordering was not reliable).
+Compiled from the original baseline metadata before 0.5.5 model changes.
+A live-metadata create_all would pre-apply future migrations on fresh databases.
+Existing databases are unaffected. No business data is changed.
 """
-from typing import Sequence, Union
-
 from alembic import op
-import app.models  # noqa: F401  (register every table on Base.metadata)
-import sqlalchemy as sa  # noqa: F401
-from app.core.db import Base
+import sqlalchemy as sa
 
+revision = "5f5406b9dcf8"
+down_revision = None
+branch_labels = None
+depends_on = None
 
-# revision identifiers, used by Alembic.
-revision: str = '5f5406b9dcf8'
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+_UPGRADE = (
+    "\nCREATE TABLE events (\n\ttype VARCHAR(128) NOT NULL, \n\tactor_type VARCHAR(32) NOT NULL, \n\tactor_id VARCHAR(64), \n\tresource_type VARCHAR(64), \n\tresource_id VARCHAR(64), \n\tpayload JSONB DEFAULT '{}'::jsonb NOT NULL, \n\trequest_id VARCHAR(36), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id)\n)\n\n",
+    'CREATE INDEX ix_events_resource ON events (resource_type, resource_id)',
+    'CREATE INDEX ix_events_type_created ON events (type, created_at)',
+    'CREATE INDEX ix_events_request_id ON events (request_id)',
+    '\nCREATE TABLE organizations (\n\tslug VARCHAR(255) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tdescription TEXT, \n\tsystem_hub_provider_id VARCHAR(36), \n\tsystem_hub_model VARCHAR(255), \n\tcerebellum_default_provider_id VARCHAR(36), \n\tcerebellum_default_model VARCHAR(255), \n\tuse_proxy BOOLEAN DEFAULT false NOT NULL, \n\tproxy_host VARCHAR(255), \n\tproxy_port INTEGER, \n\tproxy_username VARCHAR(255), \n\tproxy_password TEXT, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_organizations_slug ON organizations (slug) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE organization_providers (\n\torganization_id VARCHAR(36) NOT NULL, \n\torigin VARCHAR(20) NOT NULL, \n\tcatalog_provider_id VARCHAR(100), \n\tname VARCHAR(255) NOT NULL, \n\tslug VARCHAR(255) NOT NULL, \n\trequest_format VARCHAR(20) NOT NULL, \n\tbase_url TEXT, \n\tapi_key_ref TEXT NOT NULL, \n\tdefault_model VARCHAR(255) NOT NULL, \n\tmodels_allowlist JSONB, \n\tmodel_overrides JSONB, \n\tverify_ssl BOOLEAN DEFAULT true NOT NULL, \n\tmodels_endpoint_mode VARCHAR(20) DEFAULT 'inherit' NOT NULL, \n\tmodels_base_url TEXT, \n\tenabled BOOLEAN DEFAULT true NOT NULL, \n\tlast_test_status VARCHAR(20), \n\tlast_tested_at TIMESTAMP WITH TIME ZONE, \n\tlast_test_detail JSONB, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id)\n)\n\n",
+    'CREATE UNIQUE INDEX uq_organization_providers_org_slug ON organization_providers (organization_id, slug) WHERE deleted_at IS NULL',
+    "CREATE UNIQUE INDEX uq_organization_providers_org_catalog ON organization_providers (organization_id, catalog_provider_id) WHERE deleted_at IS NULL AND origin = 'catalog'",
+    '\nCREATE TABLE users (\n\tusername VARCHAR(255) NOT NULL, \n\tnickname VARCHAR(255), \n\temail VARCHAR(255) NOT NULL, \n\tpassword_hash VARCHAR(255) NOT NULL, \n\tis_super_admin BOOLEAN NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_users_username ON users (username) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE user_genes (\n\tslug VARCHAR(255) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tkind VARCHAR(20) NOT NULL, \n\teffect_scope VARCHAR(20) NOT NULL, \n\tdescription TEXT, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_user_genes_effect_scope CHECK (effect_scope IN ('platform', 'org', 'namespace', 'workspace'))\n)\n\n",
+    'CREATE UNIQUE INDEX uq_user_genes_slug ON user_genes (slug) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE namespaces (\n\torg_id VARCHAR(36) NOT NULL, \n\tslug VARCHAR(255) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tdescription TEXT, \n\ttags JSONB, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(org_id) REFERENCES organizations (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_namespaces_org_slug ON namespaces (org_id, slug) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE organization_contracts (\n\torganization_id VARCHAR(36) NOT NULL, \n\tuser_id VARCHAR(36) NOT NULL, \n\tsource_pack VARCHAR(255), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(organization_id) REFERENCES organizations (id), \n\tFOREIGN KEY(user_id) REFERENCES users (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_organization_contracts_org_user ON organization_contracts (organization_id, user_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE user_user_genes (\n\tuser_id VARCHAR(36) NOT NULL, \n\tuser_gene_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(user_id) REFERENCES users (id), \n\tFOREIGN KEY(user_gene_id) REFERENCES user_genes (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_user_user_genes ON user_user_genes (user_id, user_gene_id) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE ai_genes (\n\tslug VARCHAR(255) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tscope VARCHAR(20) DEFAULT 'org' NOT NULL, \n\torganization_id VARCHAR(36), \n\tnamespace_id VARCHAR(36), \n\ttags JSONB, \n\tmanifest JSONB, \n\tdescription TEXT, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_ai_genes_scope CHECK (scope IN ('system', 'org', 'namespace')), \n\tFOREIGN KEY(organization_id) REFERENCES organizations (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id)\n)\n\n",
+    'CREATE INDEX ix_ai_genes_org ON ai_genes (organization_id) WHERE deleted_at IS NULL',
+    'CREATE UNIQUE INDEX uq_ai_genes_slug ON ai_genes (slug) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE base_classes (\n\tslug VARCHAR(255) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tdisplay_name VARCHAR(255), \n\tdescription TEXT, \n\tmanifest JSONB, \n\thas_knowledge JSONB, \n\tscope VARCHAR(20) DEFAULT 'org' NOT NULL, \n\torganization_id VARCHAR(36), \n\tnamespace_id VARCHAR(36), \n\tversion VARCHAR(50), \n\ttags VARCHAR[], \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_base_classes_scope CHECK (scope IN ('system', 'org', 'namespace')), \n\tFOREIGN KEY(organization_id) REFERENCES organizations (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id)\n)\n\n",
+    'CREATE INDEX ix_base_classes_org ON base_classes (organization_id) WHERE deleted_at IS NULL',
+    'CREATE UNIQUE INDEX uq_base_classes_slug ON base_classes (slug) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE capability_market (\n\tname VARCHAR(255) NOT NULL, \n\ttype VARCHAR(20) NOT NULL, \n\tscope VARCHAR(20) DEFAULT 'org' NOT NULL, \n\torganization_id VARCHAR(36), \n\tnamespace_id VARCHAR(36), \n\tdescription TEXT, \n\tconfig_template JSONB, \n\trequired_knowledge JSONB, \n\ttags VARCHAR[], \n\tcreated_by_user_id VARCHAR(36), \n\tcreated_via VARCHAR(20) NOT NULL, \n\tsource_entity_slug VARCHAR(255), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_capability_market_scope CHECK (scope IN ('system', 'org', 'namespace')), \n\tFOREIGN KEY(organization_id) REFERENCES organizations (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id), \n\tFOREIGN KEY(created_by_user_id) REFERENCES users (id)\n)\n\n",
+    'CREATE UNIQUE INDEX uq_capability_market_name ON capability_market (name) WHERE deleted_at IS NULL',
+    'CREATE INDEX ix_capability_market_org ON capability_market (organization_id) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE entities (\n\tnamespace_id VARCHAR(36) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tslug VARCHAR(255) NOT NULL, \n\tpreset_slug VARCHAR(255), \n\tdisplay_name VARCHAR(255), \n\tdisplay_color VARCHAR(7), \n\tsystem_prompt TEXT, \n\tconfig_override JSONB, \n\thas_knowledge JSONB, \n\tmigration_hash VARCHAR(64), \n\tis_cerebellum BOOLEAN DEFAULT 'false' NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id)\n)\n\n",
+    'CREATE UNIQUE INDEX uq_entities_cerebellum_per_ns ON entities (namespace_id) WHERE is_cerebellum IS TRUE AND deleted_at IS NULL',
+    'CREATE UNIQUE INDEX uq_entities_namespace_slug ON entities (namespace_id, slug) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE namespace_contracts (\n\tnamespace_id VARCHAR(36) NOT NULL, \n\tuser_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id), \n\tFOREIGN KEY(user_id) REFERENCES users (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_namespace_contracts_ns_user ON namespace_contracts (namespace_id, user_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE organization_contract_genes (\n\tcontract_id VARCHAR(36) NOT NULL, \n\tuser_gene_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(contract_id) REFERENCES organization_contracts (id), \n\tFOREIGN KEY(user_gene_id) REFERENCES user_genes (id)\n)\n\n',
+    'CREATE INDEX ix_organization_contract_genes_gene ON organization_contract_genes (user_gene_id)',
+    'CREATE UNIQUE INDEX uq_organization_contract_genes ON organization_contract_genes (contract_id, user_gene_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE workspaces (\n\tnamespace_id VARCHAR(36) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tslug VARCHAR(255) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_workspaces_namespace_slug ON workspaces (namespace_id, slug) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE base_class_ai_genes (\n\tbase_class_id VARCHAR(36) NOT NULL, \n\tai_gene_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(base_class_id) REFERENCES base_classes (id), \n\tFOREIGN KEY(ai_gene_id) REFERENCES ai_genes (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_base_class_ai_genes ON base_class_ai_genes (base_class_id, ai_gene_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE base_class_provider_defaults (\n\tbase_class_id VARCHAR(36) NOT NULL, \n\tprovider_id VARCHAR(36) NOT NULL, \n\tmodel VARCHAR(255) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(base_class_id) REFERENCES base_classes (id), \n\tFOREIGN KEY(provider_id) REFERENCES organization_providers (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_base_class_provider_defaults_base_class ON base_class_provider_defaults (base_class_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE central_hubs (\n\tworkspace_id VARCHAR(36) NOT NULL, \n\tcontent TEXT, \n\tmanual_notes TEXT, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_central_hubs_workspace ON central_hubs (workspace_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE vaults (\n\tworkspace_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_vaults_workspace ON vaults (workspace_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE instances (\n\tentity_id VARCHAR(36) NOT NULL, \n\tworkspace_id VARCHAR(36) NOT NULL, \n\tworkspace_path TEXT, \n\tstatus VARCHAR(20) NOT NULL, \n\truntime_config JSON, \n\tproxy_token VARCHAR(255), \n\tactive_hash VARCHAR(64), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(entity_id) REFERENCES entities (id), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_instances_workspace_entity ON instances (workspace_id, entity_id) WHERE deleted_at IS NULL',
+    'CREATE UNIQUE INDEX uq_instances_workspace_path ON instances (workspace_path) WHERE deleted_at IS NULL AND workspace_path IS NOT NULL',
+    '\nCREATE TABLE base_class_capabilities (\n\tbase_class_id VARCHAR(36) NOT NULL, \n\tcapability_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(base_class_id) REFERENCES base_classes (id), \n\tFOREIGN KEY(capability_id) REFERENCES capability_market (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_base_class_capabilities ON base_class_capabilities (base_class_id, capability_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE entity_capabilities (\n\tentity_id VARCHAR(36) NOT NULL, \n\tcapability_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(entity_id) REFERENCES entities (id), \n\tFOREIGN KEY(capability_id) REFERENCES capability_market (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_entity_capabilities ON entity_capabilities (entity_id, capability_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE entity_ai_genes (\n\tentity_id VARCHAR(36) NOT NULL, \n\tai_gene_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(entity_id) REFERENCES entities (id), \n\tFOREIGN KEY(ai_gene_id) REFERENCES ai_genes (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_entity_ai_genes ON entity_ai_genes (entity_id, ai_gene_id) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE knowledge_dimensions (\n\tname VARCHAR(255) NOT NULL, \n\tslug VARCHAR(255) NOT NULL, \n\tdescription TEXT, \n\tscope VARCHAR(20) DEFAULT 'org' NOT NULL, \n\torganization_id VARCHAR(36), \n\tnamespace_id VARCHAR(36), \n\tworkspace_id VARCHAR(36), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_knowledge_dimensions_scope CHECK (scope IN ('system', 'org', 'namespace', 'workspace')), \n\tFOREIGN KEY(organization_id) REFERENCES organizations (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id)\n)\n\n",
+    'CREATE INDEX ix_knowledge_dimensions_scope_org ON knowledge_dimensions (scope, organization_id) WHERE deleted_at IS NULL',
+    "CREATE UNIQUE INDEX uq_knowledge_dimensions_active_slug ON knowledge_dimensions (scope, COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'), COALESCE(namespace_id, '00000000-0000-0000-0000-000000000000'), COALESCE(workspace_id, '00000000-0000-0000-0000-000000000000'), slug) WHERE deleted_at IS NULL",
+    '\nCREATE TABLE meetings (\n\tworkspace_id VARCHAR(36) NOT NULL, \n\ttitle VARCHAR(255) NOT NULL, \n\tagenda TEXT, \n\tstatus VARCHAR(20) NOT NULL, \n\tscheduled_at TIMESTAMP WITH TIME ZONE NOT NULL, \n\tended_at TIMESTAMP WITH TIME ZONE, \n\tcreated_by_user_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id), \n\tFOREIGN KEY(created_by_user_id) REFERENCES users (id)\n)\n\n',
+    '\nCREATE TABLE memories (\n\tentity_id VARCHAR(36) NOT NULL, \n\tkind VARCHAR(20) NOT NULL, \n\tkey VARCHAR(255), \n\tcontent TEXT, \n\tsource_instance_id VARCHAR(36), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(entity_id) REFERENCES entities (id)\n)\n\n',
+    'CREATE INDEX ix_memories_entity_created ON memories (entity_id, created_at)',
+    '\nCREATE TABLE namespace_contract_genes (\n\tcontract_id VARCHAR(36) NOT NULL, \n\tuser_gene_id VARCHAR(36) NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(contract_id) REFERENCES namespace_contracts (id), \n\tFOREIGN KEY(user_gene_id) REFERENCES user_genes (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_namespace_contract_genes ON namespace_contract_genes (contract_id, user_gene_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE fornix_files (\n\tworkspace_id VARCHAR(36) NOT NULL, \n\tcentral_hub_id VARCHAR(36) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tparent_path VARCHAR(1024), \n\tstorage_key VARCHAR(36) NOT NULL, \n\tcontent_type VARCHAR(255), \n\tfile_size BIGINT, \n\tcontent TEXT, \n\tis_directory BOOLEAN NOT NULL, \n\tuploader_user_id VARCHAR(36), \n\tuploader_instance_id VARCHAR(36), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_fornix_files_exclusive_uploader CHECK ((uploader_user_id IS NOT NULL) <> (uploader_instance_id IS NOT NULL)), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id), \n\tFOREIGN KEY(central_hub_id) REFERENCES central_hubs (id), \n\tFOREIGN KEY(uploader_user_id) REFERENCES users (id), \n\tFOREIGN KEY(uploader_instance_id) REFERENCES instances (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_fornix_files_storage_key ON fornix_files (storage_key)',
+    'CREATE UNIQUE INDEX uq_fornix_files_path ON fornix_files (workspace_id, parent_path, name) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE vault_entries (\n\tvault_id VARCHAR(36) NOT NULL, \n\tsource_type VARCHAR(20) NOT NULL, \n\tsource_ref TEXT, \n\tarchived_key VARCHAR(255), \n\tvalue JSONB, \n\tarchived_at TIMESTAMP WITH TIME ZONE, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(vault_id) REFERENCES vaults (id)\n)\n\n',
+    '\nCREATE TABLE frontal_lobe_kanbans (\n\tcentral_hub_id VARCHAR(36) NOT NULL, \n\ttitle VARCHAR(255) NOT NULL, \n\tdescription TEXT, \n\tstatus VARCHAR(20) NOT NULL, \n\tassignee_entity_id VARCHAR(36), \n\tposition INTEGER NOT NULL, \n\tdue_at TIMESTAMP WITH TIME ZONE, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(central_hub_id) REFERENCES central_hubs (id), \n\tFOREIGN KEY(assignee_entity_id) REFERENCES entities (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_frontal_lobe_kanbans_hub_position ON frontal_lobe_kanbans (central_hub_id, position) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE brainstem_schedules (\n\tcentral_hub_id VARCHAR(36) NOT NULL, \n\tname VARCHAR(255) NOT NULL, \n\tcron_expr VARCHAR(100) NOT NULL, \n\taction_payload JSONB, \n\tenabled BOOLEAN NOT NULL, \n\tlast_run_at TIMESTAMP WITH TIME ZONE, \n\tnext_run_at TIMESTAMP WITH TIME ZONE, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(central_hub_id) REFERENCES central_hubs (id)\n)\n\n',
+    'CREATE INDEX ix_brainstem_schedules_enabled_next_run ON brainstem_schedules (enabled, next_run_at) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE cerebellum_agents (\n\tcentral_hub_id VARCHAR(36) NOT NULL, \n\tbase_slug VARCHAR(255) NOT NULL, \n\tsystem_prompt TEXT, \n\tloop_status VARCHAR(20) NOT NULL, \n\theartbeat_at TIMESTAMP WITH TIME ZONE, \n\tinstalled_genes JSONB, \n\tname VARCHAR(255) NOT NULL, \n\tprovider_id VARCHAR(36), \n\tmodel VARCHAR(255), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(central_hub_id) REFERENCES central_hubs (id), \n\tFOREIGN KEY(provider_id) REFERENCES organization_providers (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_cerebellum_agents_hub ON cerebellum_agents (central_hub_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE composer_messages (\n\tnamespace_id VARCHAR(36) NOT NULL, \n\tworkspace_id VARCHAR(36) NOT NULL, \n\trole VARCHAR(20) NOT NULL, \n\tcontent TEXT NOT NULL, \n\ttarget_entity VARCHAR(255), \n\tinstance_id VARCHAR(36), \n\tturn_id VARCHAR(36), \n\tstatus VARCHAR(20) NOT NULL, \n\tauthor_user_id VARCHAR(36), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id), \n\tFOREIGN KEY(instance_id) REFERENCES instances (id), \n\tFOREIGN KEY(author_user_id) REFERENCES users (id)\n)\n\n',
+    'CREATE INDEX ix_composer_messages_namespace ON composer_messages (namespace_id) WHERE deleted_at IS NULL',
+    'CREATE INDEX ix_composer_messages_workspace_created ON composer_messages (workspace_id, created_at) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE deploy_records (\n\tinstance_id VARCHAR(36) NOT NULL, \n\trevision INTEGER NOT NULL, \n\taction VARCHAR(20) NOT NULL, \n\tstatus VARCHAR(20) NOT NULL, \n\timage_version VARCHAR(255), \n\tconfig_snapshot JSON, \n\tmessage TEXT, \n\ttriggered_by VARCHAR(36), \n\tstarted_at TIMESTAMP WITH TIME ZONE, \n\tfinished_at TIMESTAMP WITH TIME ZONE, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(instance_id) REFERENCES instances (id), \n\tFOREIGN KEY(triggered_by) REFERENCES users (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_deploy_records_instance_revision ON deploy_records (instance_id, revision) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE instance_inject_queue (\n\tinstance_id VARCHAR(36) NOT NULL, \n\tkind VARCHAR(32) NOT NULL, \n\tdelivery_mode VARCHAR(16) NOT NULL, \n\tpayload JSONB DEFAULT '{}'::jsonb NOT NULL, \n\tstatus VARCHAR(16) NOT NULL, \n\texpires_at TIMESTAMP WITH TIME ZONE NOT NULL, \n\tacked_at TIMESTAMP WITH TIME ZONE, \n\terror_message VARCHAR(2000), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(instance_id) REFERENCES instances (id)\n)\n\n",
+    'CREATE INDEX ix_instance_inject_queue_instance_status ON instance_inject_queue (instance_id, status)',
+    '\nCREATE TABLE instance_provider_configs (\n\tinstance_id VARCHAR(36) NOT NULL, \n\tprovider_type VARCHAR(50) NOT NULL, \n\tapi_key_ref VARCHAR(100) NOT NULL, \n\tbase_url TEXT, \n\tdefault_model VARCHAR(255) NOT NULL, \n\tselected_models JSON, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(instance_id) REFERENCES instances (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_instance_provider_configs_instance_type ON instance_provider_configs (instance_id, provider_type) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE knowledge_entries (\n\tkey VARCHAR(255) NOT NULL, \n\ttitle VARCHAR(255) NOT NULL, \n\tbody TEXT NOT NULL, \n\tdimension_id VARCHAR(36), \n\tscope VARCHAR(20) DEFAULT 'org' NOT NULL, \n\torganization_id VARCHAR(36), \n\tnamespace_id VARCHAR(36), \n\tworkspace_id VARCHAR(36), \n\tentity_id VARCHAR(36), \n\tinstance_id VARCHAR(36), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_knowledge_entries_scope CHECK (scope IN ('system', 'org', 'namespace', 'workspace')), \n\tFOREIGN KEY(dimension_id) REFERENCES knowledge_dimensions (id), \n\tFOREIGN KEY(organization_id) REFERENCES organizations (id), \n\tFOREIGN KEY(namespace_id) REFERENCES namespaces (id), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id), \n\tFOREIGN KEY(entity_id) REFERENCES entities (id), \n\tFOREIGN KEY(instance_id) REFERENCES instances (id)\n)\n\n",
+    'CREATE INDEX ix_knowledge_entries_workspace_key ON knowledge_entries (workspace_id, key) WHERE deleted_at IS NULL',
+    "CREATE UNIQUE INDEX uq_knowledge_entries_active_key ON knowledge_entries (scope, COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'), COALESCE(namespace_id, '00000000-0000-0000-0000-000000000000'), COALESCE(workspace_id, '00000000-0000-0000-0000-000000000000'), COALESCE(dimension_id, '00000000-0000-0000-0000-000000000000'), key) WHERE deleted_at IS NULL",
+    'CREATE INDEX ix_knowledge_entries_entity_id ON knowledge_entries (entity_id) WHERE entity_id IS NOT NULL',
+    'CREATE INDEX ix_knowledge_entries_scope_org ON knowledge_entries (scope, organization_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE instance_loop_states (\n\tinstance_id VARCHAR(36) NOT NULL, \n\tloop_status VARCHAR(20) NOT NULL, \n\tcurrent_plan_ref TEXT, \n\tcontinuation_count INTEGER NOT NULL, \n\ttotal_token_estimate INTEGER NOT NULL, \n\twall_clock_started_at TIMESTAMP WITH TIME ZONE, \n\tlast_checkpoint_at TIMESTAMP WITH TIME ZONE, \n\tboulder_snapshot JSON, \n\tnotepad_refs JSON, \n\tmax_continuations INTEGER NOT NULL, \n\tmax_wall_clock_seconds INTEGER NOT NULL, \n\tmax_token_estimate INTEGER NOT NULL, \n\tidle_timeout_seconds INTEGER NOT NULL, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(instance_id) REFERENCES instances (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_loop_states_instance ON instance_loop_states (instance_id) WHERE deleted_at IS NULL',
+    '\nCREATE TABLE memberships (\n\tworkspace_id VARCHAR(36) NOT NULL, \n\tuser_id VARCHAR(36), \n\tinstance_id VARCHAR(36), \n\tposx INTEGER NOT NULL, \n\tposy INTEGER NOT NULL, \n\tpermissions JSONB, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_memberships_exclusive_fk CHECK ((user_id IS NOT NULL) <> (instance_id IS NOT NULL)), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id), \n\tFOREIGN KEY(user_id) REFERENCES users (id), \n\tFOREIGN KEY(instance_id) REFERENCES instances (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_memberships_workspace_pos ON memberships (workspace_id, posx, posy) WHERE deleted_at IS NULL',
+    'CREATE UNIQUE INDEX uq_memberships_workspace_instance ON memberships (workspace_id, instance_id) WHERE deleted_at IS NULL AND instance_id IS NOT NULL',
+    'CREATE UNIQUE INDEX uq_memberships_workspace_user ON memberships (workspace_id, user_id) WHERE deleted_at IS NULL AND user_id IS NOT NULL',
+    '\nCREATE TABLE meeting_participants (\n\tmeeting_id VARCHAR(36) NOT NULL, \n\tmembership_id VARCHAR(36) NOT NULL, \n\trole_in_meeting VARCHAR(100), \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(meeting_id) REFERENCES meetings (id), \n\tFOREIGN KEY(membership_id) REFERENCES memberships (id)\n)\n\n',
+    'CREATE UNIQUE INDEX uq_meeting_participants_meeting_role ON meeting_participants (meeting_id, role_in_meeting) WHERE deleted_at IS NULL AND role_in_meeting IS NOT NULL',
+    'CREATE UNIQUE INDEX uq_meeting_participants_meeting_membership ON meeting_participants (meeting_id, membership_id) WHERE deleted_at IS NULL',
+    "\nCREATE TABLE passages (\n\tworkspace_id VARCHAR(36) NOT NULL, \n\tfrom_membership_id VARCHAR(36) NOT NULL, \n\tto_membership_id VARCHAR(36) NOT NULL, \n\tis_active BOOLEAN NOT NULL, \n\tmode VARCHAR(16) DEFAULT 'dual' NOT NULL, \n\tedge_meta JSONB, \n\tid VARCHAR(36) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tupdated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tdeleted_at TIMESTAMP WITH TIME ZONE, \n\tPRIMARY KEY (id), \n\tCONSTRAINT ck_passages_membership_endpoints CHECK (from_membership_id IS NOT NULL AND to_membership_id IS NOT NULL), \n\tFOREIGN KEY(workspace_id) REFERENCES workspaces (id), \n\tFOREIGN KEY(from_membership_id) REFERENCES memberships (id), \n\tFOREIGN KEY(to_membership_id) REFERENCES memberships (id)\n)\n\n",
+    'CREATE UNIQUE INDEX uq_passages_active_edge ON passages (workspace_id, from_membership_id, to_membership_id) WHERE is_active IS TRUE AND deleted_at IS NULL',
+    'ALTER TABLE organizations ADD FOREIGN KEY(system_hub_provider_id) REFERENCES organization_providers (id)',
+    'ALTER TABLE organization_providers ADD FOREIGN KEY(organization_id) REFERENCES organizations (id)',
+    'ALTER TABLE organizations ADD FOREIGN KEY(cerebellum_default_provider_id) REFERENCES organization_providers (id)',
+)
+
+_DOWNGRADE = (
+    'DROP TABLE IF EXISTS "passages" CASCADE',
+    'DROP TABLE IF EXISTS "memberships" CASCADE',
+    'DROP TABLE IF EXISTS "workspaces" CASCADE',
+    'DROP TABLE IF EXISTS "user_user_genes" CASCADE',
+    'DROP TABLE IF EXISTS "user_genes" CASCADE',
+    'DROP TABLE IF EXISTS "users" CASCADE',
+    'DROP TABLE IF EXISTS "organization_providers" CASCADE',
+    'DROP TABLE IF EXISTS "organization_contract_genes" CASCADE',
+    'DROP TABLE IF EXISTS "organization_contracts" CASCADE',
+    'DROP TABLE IF EXISTS "namespaces" CASCADE',
+    'DROP TABLE IF EXISTS "organizations" CASCADE',
+    'DROP TABLE IF EXISTS "namespace_contract_genes" CASCADE',
+    'DROP TABLE IF EXISTS "namespace_contracts" CASCADE',
+    'DROP TABLE IF EXISTS "memories" CASCADE',
+    'DROP TABLE IF EXISTS "meeting_participants" CASCADE',
+    'DROP TABLE IF EXISTS "meetings" CASCADE',
+    'DROP TABLE IF EXISTS "instance_loop_states" CASCADE',
+    'DROP TABLE IF EXISTS "knowledge_dimensions" CASCADE',
+    'DROP TABLE IF EXISTS "knowledge_entries" CASCADE',
+    'DROP TABLE IF EXISTS "entity_ai_genes" CASCADE',
+    'DROP TABLE IF EXISTS "entity_capabilities" CASCADE',
+    'DROP TABLE IF EXISTS "base_class_capabilities" CASCADE',
+    'DROP TABLE IF EXISTS "instance_provider_configs" CASCADE',
+    'DROP TABLE IF EXISTS "instances" CASCADE',
+    'DROP TABLE IF EXISTS "instance_inject_queue" CASCADE',
+    'DROP TABLE IF EXISTS "events" CASCADE',
+    'DROP TABLE IF EXISTS "entities" CASCADE',
+    'DROP TABLE IF EXISTS "deploy_records" CASCADE',
+    'DROP TABLE IF EXISTS "composer_messages" CASCADE',
+    'DROP TABLE IF EXISTS "cerebellum_agents" CASCADE',
+    'DROP TABLE IF EXISTS "brainstem_schedules" CASCADE',
+    'DROP TABLE IF EXISTS "frontal_lobe_kanbans" CASCADE',
+    'DROP TABLE IF EXISTS "vault_entries" CASCADE',
+    'DROP TABLE IF EXISTS "vaults" CASCADE',
+    'DROP TABLE IF EXISTS "fornix_files" CASCADE',
+    'DROP TABLE IF EXISTS "central_hubs" CASCADE',
+    'DROP TABLE IF EXISTS "capability_market" CASCADE',
+    'DROP TABLE IF EXISTS "base_class_provider_defaults" CASCADE',
+    'DROP TABLE IF EXISTS "base_classes" CASCADE',
+    'DROP TABLE IF EXISTS "base_class_ai_genes" CASCADE',
+    'DROP TABLE IF EXISTS "ai_genes" CASCADE',
+)
 
 
 def upgrade() -> None:
-    bind = op.get_bind()
-    Base.metadata.create_all(bind=bind)
+    for statement in _UPGRADE:
+        op.execute(sa.text(statement))
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    Base.metadata.drop_all(bind=bind)
+    for statement in _DOWNGRADE:
+        op.execute(sa.text(statement))

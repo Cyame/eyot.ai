@@ -48,10 +48,10 @@ def _register(client: TestClient, username: str, email: str) -> tuple[str, str]:
 class TestCreateNamespaceGate:
     @pytest.mark.asyncio
     async def test_member_cannot_create_namespace_without_grant(
-        self, client: TestClient, session: AsyncSession, namespace_factory
+        self, client: TestClient, session: AsyncSession, namespace_factory, create_org_bundle
     ) -> None:
         _register(client, f"audit-a-{uuid.uuid4().hex[:6]}", f"audit-a-{uuid.uuid4().hex[:6]}@t.co")
-        member_token, _ = _register(
+        member_token, member_id = _register(
             client, f"audit-m-{uuid.uuid4().hex[:6]}", f"audit-m-{uuid.uuid4().hex[:6]}@t.co"
         )
         # Ensure the default Organization exists for _resolve_org_id; the
@@ -59,6 +59,8 @@ class TestCreateNamespaceGate:
         # connection.
         await namespace_factory(slug=f"audit-ns-{uuid.uuid4().hex[:6]}")
         await session.commit()
+
+        await create_org_bundle(member_id, atoms=("can_view_workspace",))
 
         resp = client.post(
             "/api/v1/namespaces",
@@ -133,7 +135,7 @@ class TestCreateEntityGate:
             },
         )
         assert resp.status_code == 403
-        assert resp.json()["error_code"] == "permission.denied"
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
     @pytest.mark.asyncio
     async def test_member_with_can_manage_namespace_can_create(

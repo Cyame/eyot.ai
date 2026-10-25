@@ -18,7 +18,7 @@ from fastapi import APIRouter, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from app.api.deps import DB, CurrentUserDep
+from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
 from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.openapi import add_error_responses
 from app.core.pagination import OffsetPage, paginate_offset
@@ -42,6 +42,7 @@ class EntityCapabilityAttachBody(BaseModel):
 
 class EntityAiGeneAttachBody(BaseModel):
     ai_gene_id: str
+
 
 # config_override keys that mirror capability/gene state — stripped on write
 # (v4.0: the junction tables are the only write truth).
@@ -97,13 +98,14 @@ async def list_entities(
     offset: int = 0,
     namespace_id: str | None = Query(None),
     is_cerebellum: bool | None = Query(None),
+    x_organization_id: XOrgIdHeader = None,
 ) -> OffsetPage:
     """Return a paginated list of active (non-deleted) entities."""
-    stmt = (
-        select(Entity)
-        .where(Entity.deleted_at.is_(None))
-        .order_by(Entity.created_at)
-    )
+    stmt = select(Entity).where(Entity.deleted_at.is_(None)).order_by(Entity.created_at)
+    from app.core.list_scope import list_namespace_ids
+
+    allowed_ns = await list_namespace_ids(db, current_user, x_organization_id, namespace_id=namespace_id)
+    stmt = stmt.where(Entity.namespace_id.in_(allowed_ns))
     if namespace_id is not None:
         stmt = stmt.where(Entity.namespace_id == namespace_id)
     if is_cerebellum is not None:
@@ -143,6 +145,7 @@ async def create_entity(
     body: EntityCreate,
     db: DB,
     current_user: CurrentUserDep,
+    x_organization_id: XOrgIdHeader = None,
 ) -> EntityOut:
     """Create a new entity.
 
@@ -151,10 +154,11 @@ async def create_entity(
     preset registry.
     Refreshes the registry cache after creation.
     """
-    namespace_id = await resolve_namespace_id(db, body.namespace_id)
-    await require_permission(
-        db, current_user.user_id, "can_manage_namespace", namespace_id=namespace_id
-    )
+    from app.core.org_scope import resolve_current_org_id
+
+    org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
+    namespace_id = await resolve_namespace_id(db, body.namespace_id, organization_id=org_id)
+    await require_permission(db, current_user.user_id, "can_manage_namespace", namespace_id=namespace_id)
 
     # Selection gate: validate preset_slug against registry.
     if body.preset_slug and not registry.get(body.preset_slug):

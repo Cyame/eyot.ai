@@ -29,6 +29,7 @@ import {
 import { resolveError } from '@/lib/apiError';
 import { isPermissionAtom, permissionLabel } from '@/lib/permissionAtoms';
 import { toSlug } from '@/lib/slug';
+import { useSessionStore } from '@/stores/session';
 
 type TFn = TFunction;
 
@@ -1204,6 +1205,7 @@ export function DeepSeaGenesPanel({ t }: { readonly t: TFn }) {
 }
 
 export function HumanGenesPanel({ t }: { readonly t: TFn }) {
+  const canManage = useSessionStore((state) => state.user?.is_super_admin === true);
   const [genes, setGenes] = useState<readonly CatalogUserGene[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -1265,6 +1267,7 @@ export function HumanGenesPanel({ t }: { readonly t: TFn }) {
   };
 
   const handleSubmit = async (values: CatalogFormState) => {
+    if (!canManage) return;
     setFormBusy(true);
     setFormError(null);
     try {
@@ -1309,6 +1312,7 @@ export function HumanGenesPanel({ t }: { readonly t: TFn }) {
         </div>
         <button
           type="button"
+          disabled={!canManage}
           onClick={() => {
             setFormError(null);
             setModal({ mode: 'create' });
@@ -1340,7 +1344,7 @@ export function HumanGenesPanel({ t }: { readonly t: TFn }) {
             </thead>
             <tbody>
               {genes.map((gene) => {
-                const readonly = isReadonlyGene(gene);
+                const readonly = !canManage || isReadonlyGene(gene);
                 return (
                   <tr key={gene.id} className="border-b border-line-subtle last:border-0">
                     <td className="px-4 py-3 font-medium text-ink">

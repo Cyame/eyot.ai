@@ -34,16 +34,16 @@ add_error_responses(router)
 SSE_PING_INTERVAL_SECONDS = 30.0
 
 
-async def iter_deploy_sse(record_id: str, request: Request | None = None):
+async def iter_deploy_sse(record_id: str, request: Request | None = None, *, authorize=None):
     """Yield SSE frames for a deploy record, pinging on idle."""
     queue, cleanup = event_bus.create_subscription("deploy_progress")
     try:
         while True:
             try:
-                sse_event = await asyncio.wait_for(
-                    queue.get(), timeout=SSE_PING_INTERVAL_SECONDS
-                )
+                sse_event = await asyncio.wait_for(queue.get(), timeout=SSE_PING_INTERVAL_SECONDS)
             except TimeoutError:
+                if authorize is not None and not await authorize():
+                    break
                 yield f"event: ping\ndata: {json.dumps({'type': 'ping'})}\n\n"
                 if request is not None and await request.is_disconnected():
                     break
@@ -51,7 +51,13 @@ async def iter_deploy_sse(record_id: str, request: Request | None = None):
             payload = sse_event.data
             if payload.get("record_id") != record_id:
                 continue
+            if authorize is not None and not await authorize():
+                break
             yield sse_event.format()
+            if payload.get("status") in {"failed", "cancelled"} or (
+                payload.get("step") == 9 and payload.get("status") == "done"
+            ):
+                break
             if request is not None and await request.is_disconnected():
                 break
     finally:
@@ -92,10 +98,18 @@ async def stream_deploy_progress(
     whose payload matches the requested record. Closes cleanly when the
     client disconnects.
     """
-    await _load_active_record(record_id, db)
+    record = await _load_active_record(record_id, db)
+    from app.core.stream_authorization import stream_access_allowed
+    from app.models.instance import Instance
+
+    instance = await db.get(Instance, record.instance_id)
+    workspace_id = instance.workspace_id
+
+    async def allowed():
+        return await stream_access_allowed(current_user.user_id, workspace_id, request.headers.get("X-Organization-Id"))
 
     async def event_generator():
-        async for frame in iter_deploy_sse(record_id, request):
+        async for frame in iter_deploy_sse(record_id, request, authorize=allowed):
             yield frame
 
     return StreamingResponse(

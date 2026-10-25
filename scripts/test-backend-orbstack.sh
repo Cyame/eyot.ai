@@ -29,5 +29,12 @@ for attempt in {1..100}; do
 done
 [[ -n "${TEST_PORT:-}" ]] || { printf '%s\n' 'PostgreSQL port-forward timed out' >&2; exit 1; }
 export EYOT_TEST_ADMIN_DSN="postgresql://eyot_test_admin:isolated-test-only@127.0.0.1:${TEST_PORT}/postgres"
+export EYOT_TEST_FAILURE_LOG="${EYOT_TEST_FAILURE_LOG:-/tmp/eyot-055-failures-${TEST_FORWARD_PID}.log}"
+printf 'Failure details: %s\n' "$EYOT_TEST_FAILURE_LOG"
 cd "$TASK_ROOT/eyot-backend"
+if [[ "${1:-}" == "--migration" ]]; then
+  shift
+  PYTHONPATH="$TASK_ROOT/eyot-backend" .venv/bin/python "$TASK_ROOT/scripts/generate-migration.py" "$1"
+  exit
+fi
 .venv/bin/python -m pytest "$@"

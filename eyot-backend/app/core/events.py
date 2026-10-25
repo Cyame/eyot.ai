@@ -101,6 +101,15 @@ async def emit(
         Handler exceptions are **never** propagated — they are logged and
         swallowed (best-effort contract).
     """
+    from app.core.errors import EyotError
+    from app.core.resource_scope import ResourceScope, load_resource_scope, resource_models
+
+    scope = ResourceScope()
+    if resource_type in resource_models() and resource_id:
+        try:
+            scope = await load_resource_scope(session, resource_type, resource_id, include_deleted=True)
+        except EyotError:
+            pass  # unresolvable legacy/system events remain platform-only
     event = Event(
         type=event_type,
         actor_type=actor_type,
@@ -109,6 +118,9 @@ async def emit(
         resource_id=resource_id,
         payload=payload if payload is not None else {},
         request_id=request_id,
+        organization_id=scope.organization_id,
+        namespace_id=scope.namespace_id,
+        workspace_id=scope.workspace_id,
     )
     session.add(event)
     await session.flush()

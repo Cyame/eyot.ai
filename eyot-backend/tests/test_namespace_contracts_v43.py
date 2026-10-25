@@ -431,4 +431,4 @@ class TestAdversarial:
             headers=_auth(member_token),
         )
         assert resp.status_code == 403
-        assert resp.json()["error_code"] == "permission.denied"
+        assert resp.json()["error_code"] == "organization.not_a_member"

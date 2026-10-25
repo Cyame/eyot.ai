@@ -406,6 +406,7 @@ class TestTransmuteGenesAndKnowledge:
         gene = AiGene(
             slug=f"v493-gene-{uuid.uuid4().hex[:6]}",
             name="V493 Gene",
+            scope="system",
             manifest={"capabilities": []},
         )
         session.add(gene)
@@ -469,6 +470,7 @@ class TestTransmuteGenesAndKnowledge:
         gene = AiGene(
             slug=f"v493-snap-gene-{uuid.uuid4().hex[:6]}",
             name="Snap Gene",
+            scope="system",
             manifest={},
         )
         session.add(gene)

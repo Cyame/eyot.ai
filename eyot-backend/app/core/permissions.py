@@ -20,12 +20,12 @@ checks. Membership rows are presence/topology records, never an authz source.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ForbiddenError, NotFoundError
 from app.models.namespace_contract import NamespaceContract, NamespaceContractGene
-from app.models.organization import Namespace
+from app.models.organization import Namespace, Organization
 from app.models.organization_contract import (
     OrganizationContract,
     OrganizationContractGene,
@@ -59,8 +59,9 @@ async def _resolve_org_ns(
                 "errors.workspace.not_found",
                 f"Workspace '{workspace_id}' not found",
             )
-        if ns_id is None:
-            ns_id = workspace.namespace_id
+        if ns_id is not None and ns_id != workspace.namespace_id:
+            raise ForbiddenError("namespace.mismatch", "errors.namespace.mismatch", "Resource ancestors do not match")
+        ns_id = workspace.namespace_id
     resource_org_id: str | None = None
     if ns_id is not None:
         namespace = await session.get(Namespace, ns_id)
@@ -71,18 +72,90 @@ async def _resolve_org_ns(
                 f"Namespace '{ns_id}' not found",
             )
         resource_org_id = namespace.org_id
-    if (
-        organization_id is not None
-        and resource_org_id is not None
-        and organization_id != resource_org_id
-    ):
+    if organization_id is not None and resource_org_id is not None and organization_id != resource_org_id:
         raise ForbiddenError(
             "organization.mismatch",
             "errors.organization.mismatch",
             "X-Organization-Id does not match the resource's organization",
-            details={"expected": resource_org_id, "got": organization_id},
         )
-    return resource_org_id or organization_id, ns_id
+    org_id = resource_org_id or organization_id
+    if org_id is not None:
+        org = await session.get(Organization, org_id)
+        if org is None or org.deleted_at is not None:
+            raise NotFoundError("organization.not_found", "errors.organization.not_found", "Organization not found")
+    return org_id, ns_id
+
+
+def active_org_ids(user_id: str):
+    """SQL subquery shared by list filtering and the org entrance gate."""
+    return (
+        select(OrganizationContract.organization_id)
+        .join(OrganizationContractGene, OrganizationContractGene.contract_id == OrganizationContract.id)
+        .join(UserGene, UserGene.id == OrganizationContractGene.user_gene_id)
+        .join(Organization, Organization.id == OrganizationContract.organization_id)
+        .where(
+            OrganizationContract.user_id == user_id,
+            OrganizationContract.deleted_at.is_(None),
+            OrganizationContractGene.deleted_at.is_(None),
+            UserGene.deleted_at.is_(None),
+            Organization.deleted_at.is_(None),
+        )
+        .distinct()
+    )
+
+
+async def require_org_access(session: AsyncSession, user_id: str, organization_id: str) -> None:
+    """A namespace grant never replaces an active, nonempty OrgContract."""
+    user = await session.get(User, user_id)
+    org = await session.get(Organization, organization_id)
+    if user is None or user.deleted_at is not None:
+        raise ForbiddenError("auth.user_not_found", "errors.auth.user_not_found", "User not found")
+    if org is None or org.deleted_at is not None:
+        raise NotFoundError("organization.not_found", "errors.organization.not_found", "Organization not found")
+    if user.is_super_admin:
+        return
+    allowed = await session.scalar(
+        select(exists(active_org_ids(user_id).where(OrganizationContract.organization_id == organization_id)))
+    )
+    if not allowed:
+        raise ForbiddenError(
+            "organization.not_a_member", "errors.organization.not_a_member", "Organization access denied"
+        )
+
+
+def namespace_permission_ids(user_id: str, permission_key: str):
+    """Namespace ids with a specific inherited atom, gated by Org access."""
+    org_grant = exists(
+        select(OrganizationContract.id)
+        .join(OrganizationContractGene, OrganizationContractGene.contract_id == OrganizationContract.id)
+        .join(UserGene, UserGene.id == OrganizationContractGene.user_gene_id)
+        .where(
+            OrganizationContract.user_id == user_id,
+            OrganizationContract.organization_id == Namespace.org_id,
+            OrganizationContract.deleted_at.is_(None),
+            OrganizationContractGene.deleted_at.is_(None),
+            UserGene.deleted_at.is_(None),
+            UserGene.slug == permission_key,
+        )
+    )
+    ns_grant = exists(
+        select(NamespaceContract.id)
+        .join(NamespaceContractGene, NamespaceContractGene.contract_id == NamespaceContract.id)
+        .join(UserGene, UserGene.id == NamespaceContractGene.user_gene_id)
+        .where(
+            NamespaceContract.user_id == user_id,
+            NamespaceContract.namespace_id == Namespace.id,
+            NamespaceContract.deleted_at.is_(None),
+            NamespaceContractGene.deleted_at.is_(None),
+            UserGene.deleted_at.is_(None),
+            UserGene.slug == permission_key,
+        )
+    )
+    return select(Namespace.id).where(
+        Namespace.deleted_at.is_(None),
+        Namespace.org_id.in_(active_org_ids(user_id)),
+        or_(org_grant, ns_grant),
+    )
 
 
 async def list_grant_slugs(
@@ -196,9 +269,6 @@ async def require_permission(
             f"User '{user_id}' not found",
             details={"user_id": user_id},
         )
-    if user.is_super_admin:
-        return
-
     org_id, ns_id = await _resolve_org_ns(
         session,
         organization_id=organization_id,
@@ -206,9 +276,12 @@ async def require_permission(
         workspace_id=workspace_id,
     )
 
-    slugs = await list_grant_slugs(
-        session, user_id, organization_id=org_id, namespace_id=ns_id
-    )
+    if org_id is not None:
+        await require_org_access(session, user_id, org_id)
+    if user.is_super_admin:
+        return
+
+    slugs = await list_grant_slugs(session, user_id, organization_id=org_id, namespace_id=ns_id)
     if permission_key not in slugs:
         raise ForbiddenError(
             "permission.denied",

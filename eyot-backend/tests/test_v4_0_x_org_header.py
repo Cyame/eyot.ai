@@ -110,7 +110,7 @@ class TestXOrgHeaderRouteLayer:
         assert resp.status_code == 200, resp.text
 
     @pytest.mark.asyncio
-    async def test_super_admin_bypass_with_wrong_header(
+    async def test_super_admin_rejects_wrong_header(
         self, client: TestClient, session: AsyncSession, workspace_factory
     ) -> None:
         """Super-admins bypass atom checks entirely (platform exception)."""
@@ -124,4 +124,4 @@ class TestXOrgHeaderRouteLayer:
             f"/api/v1/workspaces/{ws.id}/live-status",
             headers=_auth(admin_token, x_org=str(uuid.uuid4())),
         )
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == 403, resp.text

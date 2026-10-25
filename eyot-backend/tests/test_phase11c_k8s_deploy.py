@@ -49,9 +49,7 @@ def deploy_factory(session: AsyncSession, workspace_factory, entity_factory):
     async def create(name: str, **kwargs):
         workspace = await workspace_factory()
         entity = await entity_factory()
-        return await deploy_instance(
-            name, "v11", workspace_id=workspace.id, entity_id=entity.id, db=session, **kwargs
-        )
+        return await deploy_instance(name, "v11", workspace_id=workspace.id, entity_id=entity.id, db=session, **kwargs)
 
     return create
 
@@ -155,11 +153,16 @@ async def test_sse_endpoint_streams_progress(
 ) -> None:
     record_id, _ = await deploy_factory("sse-integration")
 
-    async def fake_subscribe(*event_types: str):
-        assert event_types == ("deploy_progress",)
-        yield SSEEvent("deploy_progress", {"record_id": record_id, "step": 2, "status": "done"})
+    import asyncio
 
-    monkeypatch.setattr(deploy_service.event_bus, "subscribe", fake_subscribe)
+    import app.api.v1.deploy as deploy_api
+
+    queue = asyncio.Queue()
+    queue.put_nowait(SSEEvent("deploy_progress", {"record_id": record_id, "step": 2, "status": "done"}))
+    queue.put_nowait(SSEEvent("deploy_progress", {"record_id": record_id, "step": 9, "status": "done"}))
+    cleanup = MagicMock()
+    monkeypatch.setattr(deploy_api.event_bus, "create_subscription", lambda *_: (queue, cleanup))
+    monkeypatch.setattr("app.core.stream_authorization.stream_access_allowed", AsyncMock(return_value=True))
     async with AsyncClient(transport=ASGITransport(app=deploy_app), base_url="http://test") as client:
         response = await client.get(f"/api/v1/deploy/deploy-progress/{record_id}")
     assert response.status_code == 200
@@ -219,9 +222,7 @@ async def test_internal_control_poll_returns_recent(
 
 @pytest.mark.asyncio
 async def test_proxy_token_env_injection(deploy_factory) -> None:
-    _, ctx = await deploy_factory(
-        "proxy-integration", proxy_token="secret-proxy", env_vars={"CUSTOM": "value"}
-    )
+    _, ctx = await deploy_factory("proxy-integration", proxy_token="secret-proxy", env_vars={"CUSTOM": "value"})
     assert ctx.env_vars["CUSTOM"] == "value"
     assert ctx.env_vars["EYOT_PROXY_TOKEN"] == "secret-proxy"
     assert ctx.env_vars["EYOT_INSTANCE_ID"] == ctx.instance_id

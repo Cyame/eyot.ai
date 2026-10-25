@@ -316,21 +316,23 @@ async def _user_id_by_username(session: AsyncSession, username: str) -> str:
 async def test_api_create_membership_at_taken_pos_returns_409(
     client: TestClient,
     session: AsyncSession,
+    create_org_bundle,
 ) -> None:
     """POST /messaging/memberships with a posx/posy already used by
     another active membership in the same workspace returns 409 with
     ``membership.position_taken`` error_code.
     """
     token_a = _register_login_token(client, "p9-pos-user-a")
-    token_b = _register_login_token(client, "p9-pos-user-b")
+    _register_login_token(client, "p9-pos-user-b")
     user_b_id = await _user_id_by_username(session, "p9-pos-user-b")
     h_a = _auth(token_a)
-    h_b = _auth(token_b)
 
     workspace = client.post("/api/v1/workspaces", headers=h_a, json={
         "name": "API Dup Pos Workspace",
         "slug": "api-dup-pos",
     }).json()
+
+    await create_org_bundle(user_b_id, atoms=("can_view_workspace",))
 
     # P14b-onboard2: workspace creation auto-adds user_a as owner at (0, 0).
     # Patch user_a's auto-membership to occupy (10, 10) instead.
@@ -349,7 +351,7 @@ async def test_api_create_membership_at_taken_pos_returns_409(
     assert move_resp.status_code == 200, move_resp.json()
 
     # Second user joins at the SAME pos -> IntegrityError -> 409
-    collision = client.post("/api/v1/messaging/memberships", headers=h_b, json={
+    collision = client.post("/api/v1/messaging/memberships", headers=h_a, json={
         "workspace_id": workspace["id"],
         "user_id": user_b_id,
         "role": "viewer",
@@ -364,20 +366,22 @@ async def test_api_create_membership_at_taken_pos_returns_409(
 async def test_api_patch_membership_to_taken_pos_returns_409(
     client: TestClient,
     session: AsyncSession,
+    create_org_bundle,
 ) -> None:
     """PATCH /messaging/memberships/{id} moving to a pos already
     occupied by another active membership returns 409.
     """
     token_a = _register_login_token(client, "p9-move-a")
-    token_b = _register_login_token(client, "p9-move-b")
+    _register_login_token(client, "p9-move-b")
     user_b_id = await _user_id_by_username(session, "p9-move-b")
     h_a = _auth(token_a)
-    h_b = _auth(token_b)
 
     workspace = client.post("/api/v1/workspaces", headers=h_a, json={
         "name": "Patch Move Workspace",
         "slug": "patch-move",
     }).json()
+
+    await create_org_bundle(user_b_id, atoms=("can_view_workspace",))
 
     # P14b-onboard2: user_a auto-joined as owner at (0, 0); look it up.
     list_resp = client.get(
@@ -388,7 +392,7 @@ async def test_api_patch_membership_to_taken_pos_returns_409(
     assert len(items) == 1
     membership_a_id = items[0]["id"]
 
-    client.post("/api/v1/messaging/memberships", headers=h_b, json={
+    client.post("/api/v1/messaging/memberships", headers=h_a, json={
         "workspace_id": workspace["id"],
         "user_id": user_b_id,
         "role": "viewer",

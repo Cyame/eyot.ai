@@ -178,19 +178,20 @@ async def list_knowledge_entries(
     offset: int = 0,
 ) -> OffsetPage:
     """Return knowledge entries visible in the current org context."""
-    current_org_id = await resolve_current_org_id(
-        db, current_user.user_id, x_organization_id
-    )
+    current_org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
     stmt = (
         select(KnowledgeEntry)
         .where(KnowledgeEntry.deleted_at.is_(None))
-        .where(
-            scoped_visibility_clause(
-                KnowledgeEntry, current_org_id, scope, include_workspace=True
-            )
-        )
+        .where(scoped_visibility_clause(KnowledgeEntry, current_org_id, scope, include_workspace=True))
         .order_by(KnowledgeEntry.key)
     )
+    if current_org_id is not None:
+        from sqlalchemy import or_
+
+        from app.core.list_scope import list_workspace_ids
+
+        allowed_ws = await list_workspace_ids(db, current_user, current_org_id)
+        stmt = stmt.where(or_(KnowledgeEntry.scope != "workspace", KnowledgeEntry.workspace_id.in_(allowed_ws)))
     return await paginate_offset(db, stmt, offset, min(limit, 200))
 
 
@@ -404,19 +405,20 @@ async def list_knowledge_dimensions(
     offset: int = 0,
 ) -> OffsetPage:
     """Return knowledge dimensions visible in the current org context."""
-    current_org_id = await resolve_current_org_id(
-        db, current_user.user_id, x_organization_id
-    )
+    current_org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
     stmt = (
         select(KnowledgeDimension)
         .where(KnowledgeDimension.deleted_at.is_(None))
-        .where(
-            scoped_visibility_clause(
-                KnowledgeDimension, current_org_id, scope, include_workspace=True
-            )
-        )
+        .where(scoped_visibility_clause(KnowledgeDimension, current_org_id, scope, include_workspace=True))
         .order_by(KnowledgeDimension.name)
     )
+    if current_org_id is not None:
+        from sqlalchemy import or_
+
+        from app.core.list_scope import list_workspace_ids
+
+        allowed_ws = await list_workspace_ids(db, current_user, current_org_id)
+        stmt = stmt.where(or_(KnowledgeDimension.scope != "workspace", KnowledgeDimension.workspace_id.in_(allowed_ws)))
     return await paginate_offset(db, stmt, offset, min(limit, 200))
 
 

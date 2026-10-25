@@ -209,6 +209,7 @@ class TestPassageCrud:
         auth_token: str,
         auth_user_id: str,
         session: AsyncSession,
+        create_org_bundle,
     ) -> None:
         """Register 2 users, both join an workspace, create passage → 201."""
         h = _auth(auth_token)
@@ -233,6 +234,7 @@ class TestPassageCrud:
         )
         user2 = result.scalars().first()
         assert user2 is not None
+        await create_org_bundle(user2.id, atoms=("can_view_workspace",))
 
         # 3. Look up user1's auto-created owner membership
         list_resp = client.get(
@@ -344,6 +346,7 @@ class TestPassageCrud:
         auth_token: str,
         auth_user_id: str,
         session: AsyncSession,
+        create_org_bundle,
     ) -> None:
         """DELETE passage → 204; subsequent GET → 404."""
         h = _auth(auth_token)
@@ -368,6 +371,7 @@ class TestPassageCrud:
         )
         user2 = result.scalars().first()
         assert user2 is not None
+        await create_org_bundle(user2.id, atoms=("can_view_workspace",))
 
         # 3. Look up user1's auto-created owner membership
         list_resp = client.get(

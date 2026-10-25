@@ -32,10 +32,12 @@ import base64
 from datetime import datetime
 
 from fastapi import APIRouter, Query
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, or_, select, tuple_
 
-from app.api.deps import DB, CurrentUserDep
+from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
+from app.core.list_scope import legacy_event_visibility, list_namespace_ids
 from app.core.openapi import add_error_responses
+from app.core.org_scope import resolve_current_org_id
 from app.core.pagination import CursorPage
 from app.models.event import Event
 from app.schemas.event import EventOut
@@ -61,6 +63,7 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
 async def list_events(
     db: DB,
     current_user: CurrentUserDep,
+    x_organization_id: XOrgIdHeader = None,
     type_prefix: str | None = Query(None, description="Filter by event.type LIKE '<prefix>%'"),
     resource_type: str | None = Query(None),
     resource_id: str | None = Query(None),
@@ -81,6 +84,15 @@ async def list_events(
     do NOT add a ``deleted_at IS NULL`` filter.
     """
     stmt = select(Event)
+    org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
+    allowed_ns = await list_namespace_ids(db, current_user, org_id, permission="can_view_workspace")
+    tenant_event = and_(
+        Event.organization_id == org_id, or_(Event.workspace_id.is_(None), Event.namespace_id.in_(allowed_ns))
+    )
+    legacy = legacy_event_visibility(org_id, allowed_ns)
+    if current_user.is_super_admin:
+        legacy = True  # unscoped historical/platform events are admin-only
+    stmt = stmt.where(or_(tenant_event, and_(Event.organization_id.is_(None), legacy)))
 
     if type_prefix is not None:
         stmt = stmt.where(Event.type.like(f"{type_prefix}%"))
@@ -100,9 +112,7 @@ async def list_events(
         # DESC: next page is strictly older than the last item of the
         # previous page. Lexicographic (created_at, id) < (decoded) keeps
         # the (created_at DESC, id DESC) ordering stable.
-        stmt = stmt.where(
-            tuple_(Event.created_at, Event.id) < tuple_(decoded_ts, decoded_id)
-        )
+        stmt = stmt.where(tuple_(Event.created_at, Event.id) < tuple_(decoded_ts, decoded_id))
 
     stmt = stmt.order_by(Event.created_at.desc(), Event.id.desc())
 

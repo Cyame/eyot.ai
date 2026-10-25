@@ -22,6 +22,7 @@ class Event(BaseModel, Base):
         Index("ix_events_type_created", "type", "created_at"),
         Index("ix_events_resource", "resource_type", "resource_id"),
         Index("ix_events_request_id", "request_id"),
+        Index("ix_events_scope_created", "organization_id", "created_at", "id"),
     )
 
     type: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -35,6 +36,10 @@ class Event(BaseModel, Base):
         server_default=text("'{}'::jsonb"),
     )
     request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # Audit ownership is immutable and survives resource soft deletion.
+    organization_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    namespace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     def __repr__(self) -> str:
         cls = type(self).__name__

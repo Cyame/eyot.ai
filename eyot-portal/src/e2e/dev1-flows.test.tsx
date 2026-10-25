@@ -90,6 +90,8 @@ describe('0.5.3.dev1 shell flows', () => {
   it('keeps Control studio only in the sidebar', () => {
     renderShell('/orgs/org-1');
     expect(screen.getAllByText('Control studio')).toHaveLength(1);
-    expect(within(screen.getByRole('banner')).queryByText('Control studio')).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('banner')).queryByText('Control studio'),
+    ).not.toBeInTheDocument();
   });
 });

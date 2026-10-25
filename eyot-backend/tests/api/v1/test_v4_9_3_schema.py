@@ -95,7 +95,7 @@ class TestCapabilityRequiredKnowledge:
     ) -> None:
         cap = await upsert_capability(
             session,
-            name=f"v493-upsert-{uuid.uuid4().hex[:8]}",
+            scope="system", name=f"v493-upsert-{uuid.uuid4().hex[:8]}",
             created_via=CapabilityCreatedVia.distill.value,
             required_knowledge=["knowledge-slug-gamma"],
         )

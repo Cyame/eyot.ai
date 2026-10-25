@@ -56,7 +56,7 @@ def _make_gene(session: AsyncSession, slug: str, inline: list[dict]) -> AiGene:
         slug=slug,
         name="A2b Gene",
         manifest={"capabilities": inline},
-        scope="org",
+        scope="system",
     )
     session.add(gene)
     return gene
@@ -117,7 +117,7 @@ class TestDedupByName:
         entity = await entity_factory()
         cap = await upsert_capability(
             session,
-            name="shared-cap",
+            scope="system", name="shared-cap",
             cap_type="skill",
             description="market desc",
         )

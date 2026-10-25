@@ -190,6 +190,7 @@ async def test_messaging_send_commits_composer_rows(
     workspace_factory,
     entity_factory,
     instance_factory,
+    create_org_bundle,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """POST /messaging/messages must commit composer_messages (get_db does not)."""
@@ -232,6 +233,8 @@ async def test_messaging_send_commits_composer_rows(
     )
     session.add_all([user_mem, inst_mem])
     await session.commit()
+
+    await create_org_bundle(user.id, workspace=workspace)
 
     from app.core.config import settings
 

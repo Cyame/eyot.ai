@@ -29,15 +29,21 @@ def _raise_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def auth_token(client: TestClient) -> str:
     """Register and login a throwaway user."""
-    client.post("/api/v1/auth/register", json={
-        "username": "learning_test",
-        "email": "learning_test@test.com",
-        "password": "password123",
-    })
-    resp = client.post("/api/v1/auth/login", json={
-        "username": "learning_test",
-        "password": "password123",
-    })
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "username": "learning_test",
+            "email": "learning_test@test.com",
+            "password": "password123",
+        },
+    )
+    resp = client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": "learning_test",
+            "password": "password123",
+        },
+    )
     return resp.json()["access_token"]
 
 
@@ -68,20 +74,28 @@ def _setup_workspace_and_membership(
     the grant always targets the workspace creator (the token holder).
     """
     h = _auth(token)
-    resp = client.post("/api/v1/workspaces", headers=h, json={
-        "name": workspace_name,
-        "slug": workspace_slug,
-    })
+    resp = client.post(
+        "/api/v1/workspaces",
+        headers=h,
+        json={
+            "name": workspace_name,
+            "slug": workspace_slug,
+        },
+    )
     assert resp.status_code == 201, resp.text
     return resp.json()["id"]
 
 
 def _create_entity(client: TestClient, token: str, slug: str, name: str) -> str:
     """Create an entity and return its UUID."""
-    resp = client.post("/api/v1/entities", headers=_auth(token), json={
-        "name": name,
-        "slug": slug,
-    })
+    resp = client.post(
+        "/api/v1/entities",
+        headers=_auth(token),
+        json={
+            "name": name,
+            "slug": slug,
+        },
+    )
     assert resp.status_code == 201, resp.text
     return resp.json()["id"]
 
@@ -93,10 +107,14 @@ def _create_instance(
     workspace_id: str,
 ) -> str:
     """Create an instance and return its UUID."""
-    resp = client.post("/api/v1/instances", headers=_auth(token), json={
-        "entity_id": entity_id,
-        "workspace_id": workspace_id,
-    })
+    resp = client.post(
+        "/api/v1/instances",
+        headers=_auth(token),
+        json={
+            "entity_id": entity_id,
+            "workspace_id": workspace_id,
+        },
+    )
     assert resp.status_code == 201, resp.text
     return resp.json()["id"]
 
@@ -141,25 +159,40 @@ class TestMemorySummary:
         """GET summary returns correct counts when memories exist."""
         h = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
-            workspace_name="Summary Workspace", workspace_slug=f"summary-workspace-{uuid.uuid4().hex[:6]}",
+            client,
+            auth_token,
+            auth_user_id,
+            workspace_name="Summary Workspace",
+            workspace_slug=f"summary-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_id = _create_entity(
-            client, auth_token, f"summary-emp-{uuid.uuid4().hex[:6]}", "Summary Entity",
+            client,
+            auth_token,
+            f"summary-emp-{uuid.uuid4().hex[:6]}",
+            "Summary Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
         # Create 2 experience, 3 lesson, 1 decision, 1 problem memories.
         for i in range(2):
-            _create_memory(client, auth_token, entity_id, kind="experience",
-                           key=f"exp-key-{i}", content=f"Experience {i} content")
+            _create_memory(
+                client, auth_token, entity_id, kind="experience", key=f"exp-key-{i}", content=f"Experience {i} content"
+            )
         for i in range(3):
-            _create_memory(client, auth_token, entity_id, kind="lesson",
-                           key=f"lesson-key-{i}", content=f"Lesson {i} is a great insight about coding")
-        _create_memory(client, auth_token, entity_id, kind="decision",
-                       key="decide-stack", content="We decided to use FastAPI")
-        _create_memory(client, auth_token, entity_id, kind="problem",
-                       key="bug-oom", content="Out of memory error occurred")
+            _create_memory(
+                client,
+                auth_token,
+                entity_id,
+                kind="lesson",
+                key=f"lesson-key-{i}",
+                content=f"Lesson {i} is a great insight about coding",
+            )
+        _create_memory(
+            client, auth_token, entity_id, kind="decision", key="decide-stack", content="We decided to use FastAPI"
+        )
+        _create_memory(
+            client, auth_token, entity_id, kind="problem", key="bug-oom", content="Out of memory error occurred"
+        )
 
         resp = client.get(
             f"/api/v1/learning/memories/{entity_id}/summary",
@@ -186,20 +219,23 @@ class TestMemorySummary:
         """GET summary with kind filter returns only matching kinds."""
         h = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
-            workspace_name="Filter Workspace", workspace_slug=f"filter-workspace-{uuid.uuid4().hex[:6]}",
+            client,
+            auth_token,
+            auth_user_id,
+            workspace_name="Filter Workspace",
+            workspace_slug=f"filter-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_id = _create_entity(
-            client, auth_token, f"filter-emp-{uuid.uuid4().hex[:6]}", "Filter Entity",
+            client,
+            auth_token,
+            f"filter-emp-{uuid.uuid4().hex[:6]}",
+            "Filter Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
-        _create_memory(client, auth_token, entity_id, kind="experience",
-                       key="exp", content="Experience content")
-        _create_memory(client, auth_token, entity_id, kind="lesson",
-                       key="lesson", content="A valuable lesson learned")
-        _create_memory(client, auth_token, entity_id, kind="decision",
-                       key="dec", content="Made a decision")
+        _create_memory(client, auth_token, entity_id, kind="experience", key="exp", content="Experience content")
+        _create_memory(client, auth_token, entity_id, kind="lesson", key="lesson", content="A valuable lesson learned")
+        _create_memory(client, auth_token, entity_id, kind="decision", key="dec", content="Made a decision")
 
         resp = client.get(
             f"/api/v1/learning/memories/{entity_id}/summary",
@@ -239,7 +275,10 @@ class TestMemorySummary:
         """GET summary for an entity with no instance (no workspace) returns 404."""
         h = _auth(auth_token)
         entity_id = _create_entity(
-            client, auth_token, f"no-workspace-{uuid.uuid4().hex[:6]}", "No Workspace Entity",
+            client,
+            auth_token,
+            f"no-workspace-{uuid.uuid4().hex[:6]}",
+            "No Workspace Entity",
         )
         # No instance created — entity has no workspace association.
         resp = client.get(
@@ -269,23 +308,38 @@ class TestDistill:
 
         h = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
-            workspace_name="Distill Workspace", workspace_slug=f"distill-workspace-{uuid.uuid4().hex[:6]}",
+            client,
+            auth_token,
+            auth_user_id,
+            workspace_name="Distill Workspace",
+            workspace_slug=f"distill-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_id = _create_entity(
-            client, auth_token, f"distill-emp-{uuid.uuid4().hex[:6]}", "Distill Entity",
+            client,
+            auth_token,
+            f"distill-emp-{uuid.uuid4().hex[:6]}",
+            "Distill Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
         # Create memories with enough data for distillation.
-        _create_memory(client, auth_token, entity_id, kind="experience",
-                       key="exp", content="Experience content")
-        _create_memory(client, auth_token, entity_id, kind="lesson",
-                       key="debug-memory-leak",
-                       content="A" * 80 + " We found that memory leaks happen"
-                               " when circular references are not broken.")
-        _create_memory(client, auth_token, entity_id, kind="decision",
-                       key="pick-framework", content="Decided to use FastAPI over Flask")
+        _create_memory(client, auth_token, entity_id, kind="experience", key="exp", content="Experience content")
+        _create_memory(
+            client,
+            auth_token,
+            entity_id,
+            kind="lesson",
+            key="debug-memory-leak",
+            content="A" * 80 + " We found that memory leaks happen when circular references are not broken.",
+        )
+        _create_memory(
+            client,
+            auth_token,
+            entity_id,
+            kind="decision",
+            key="pick-framework",
+            content="Decided to use FastAPI over Flask",
+        )
 
         resp = client.post(
             f"/api/v1/learning/entities/{entity_id}/distill",
@@ -335,16 +389,21 @@ class TestDistill:
         """Re-distilling the same skill upserts idempotently (no 409)."""
         h = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
-            workspace_name="Conflict Workspace", workspace_slug=f"conflict-workspace-{uuid.uuid4().hex[:6]}",
+            client,
+            auth_token,
+            auth_user_id,
+            workspace_name="Conflict Workspace",
+            workspace_slug=f"conflict-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_id = _create_entity(
-            client, auth_token, f"conflict-emp-{uuid.uuid4().hex[:6]}", "Conflict Entity",
+            client,
+            auth_token,
+            f"conflict-emp-{uuid.uuid4().hex[:6]}",
+            "Conflict Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
-        _create_memory(client, auth_token, entity_id, kind="lesson",
-                       key="some-lesson", content="A" * 60)
+        _create_memory(client, auth_token, entity_id, kind="lesson", key="some-lesson", content="A" * 60)
 
         # First distillation.
         resp1 = client.post(
@@ -372,11 +431,17 @@ class TestDistill:
         """POST distill returns 422 when entity has no memory entries."""
         h = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
-            workspace_name="NoMem Workspace", workspace_slug=f"nomem-workspace-{uuid.uuid4().hex[:6]}",
+            client,
+            auth_token,
+            auth_user_id,
+            workspace_name="NoMem Workspace",
+            workspace_slug=f"nomem-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_id = _create_entity(
-            client, auth_token, f"nomem-emp-{uuid.uuid4().hex[:6]}", "No Memory Entity",
+            client,
+            auth_token,
+            f"nomem-emp-{uuid.uuid4().hex[:6]}",
+            "No Memory Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
@@ -400,37 +465,50 @@ class TestDistill:
         """POST distill as a viewer returns 403."""
         h_owner = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
-            workspace_name="Viewer Workspace", workspace_slug=f"viewer-workspace-{uuid.uuid4().hex[:6]}",
+            client,
+            auth_token,
+            auth_user_id,
+            workspace_name="Viewer Workspace",
+            workspace_slug=f"viewer-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_id = _create_entity(
-            client, auth_token, f"viewer-emp-{uuid.uuid4().hex[:6]}", "Viewer Entity",
+            client,
+            auth_token,
+            f"viewer-emp-{uuid.uuid4().hex[:6]}",
+            "Viewer Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
-        _create_memory(client, auth_token, entity_id, kind="lesson",
-                       key="lesson-key", content="A" * 60)
+        _create_memory(client, auth_token, entity_id, kind="lesson", key="lesson-key", content="A" * 60)
 
         viewer_username = f"distill-viewer-{uuid.uuid4().hex[:6]}"
-        client.post("/api/v1/auth/register", json={
-            "username": viewer_username,
-            "email": f"{viewer_username}@test.com",
-            "password": "password123",
-        })
-        viewer_login = client.post("/api/v1/auth/login", json={
-            "username": viewer_username,
-            "password": "password123",
-        })
+        client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": viewer_username,
+                "email": f"{viewer_username}@test.com",
+                "password": "password123",
+            },
+        )
+        viewer_login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": viewer_username,
+                "password": "password123",
+            },
+        )
         viewer_token = viewer_login.json()["access_token"]
 
-        result = await session.execute(
-            select(User).where(User.username == viewer_username)
-        )
+        result = await session.execute(select(User).where(User.username == viewer_username))
         viewer_user: User = result.scalars().first()
 
-        client.post("/api/v1/messaging/memberships", headers=h_owner, json={
-            "workspace_id": workspace_id,
-            "user_id": viewer_user.id,
-        })
+        client.post(
+            "/api/v1/messaging/memberships",
+            headers=h_owner,
+            json={
+                "workspace_id": workspace_id,
+                "user_id": viewer_user.id,
+            },
+        )
 
         resp = client.post(
             f"/api/v1/learning/entities/{entity_id}/distill",
@@ -477,19 +555,27 @@ class TestPresetFetch:
         a BaseClass row directly.
         """
         from app.models.base_class import BaseClass
+        from app.models.organization import Organization
 
         h = _auth(auth_token)
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
-            workspace_name="Fetch Workspace", workspace_slug=f"fetch-workspace-{uuid.uuid4().hex[:6]}",
+            client,
+            auth_token,
+            auth_user_id,
+            workspace_name="Fetch Workspace",
+            workspace_slug=f"fetch-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_id = _create_entity(
-            client, auth_token, f"fetch-emp-{uuid.uuid4().hex[:6]}", "Fetch Entity",
+            client,
+            auth_token,
+            f"fetch-emp-{uuid.uuid4().hex[:6]}",
+            "Fetch Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
         # Historical distill product: a BaseClass with an embedded manifest.
         bc = BaseClass(
+            organization_id=(await session.scalar(select(Organization.id).where(Organization.slug == "default"))),
             slug="base-skill-fetch-skill",
             name="Fetch Skill",
             manifest={
@@ -554,22 +640,32 @@ class TestP5RouteTurnLearningBranch:
         distill), no longer a new BaseClass.
         """
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
+            client,
+            auth_token,
+            auth_user_id,
             workspace_name="RT Distill Workspace",
             workspace_slug=f"rt-distill-workspace-{uuid.uuid4().hex[:6]}",
         )
         entity_slug = f"rt-distill-emp-{uuid.uuid4().hex[:6]}"
         entity_id = _create_entity(
-            client, auth_token, entity_slug, "RT Distill Entity",
+            client,
+            auth_token,
+            entity_slug,
+            "RT Distill Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
-        _create_memory(client, auth_token, entity_id, kind="lesson",
-                       key="debug-memory-leak",
-                       content="A" * 80 + " We found that memory leaks happen"
-                                " when circular references are not broken.")
-        _create_memory(client, auth_token, entity_id, kind="experience",
-                       key="first-exp", content="Worked on a big project.")
+        _create_memory(
+            client,
+            auth_token,
+            entity_id,
+            kind="lesson",
+            key="debug-memory-leak",
+            content="A" * 80 + " We found that memory leaks happen when circular references are not broken.",
+        )
+        _create_memory(
+            client, auth_token, entity_id, kind="experience", key="first-exp", content="Worked on a big project."
+        )
 
         from app.core.directive_router import route_turn
         from app.core.event_types import LEARNING_DISTILLATION_COMPLETED
@@ -618,7 +714,9 @@ class TestP5RouteTurnLearningBranch:
     ) -> None:
         """Bare /distill (no @target) is silently dropped."""
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
+            client,
+            auth_token,
+            auth_user_id,
             workspace_name="RT Bare Distill Workspace",
             workspace_slug=f"rt-bare-distill-{uuid.uuid4().hex[:6]}",
         )
@@ -642,20 +740,29 @@ class TestP5RouteTurnLearningBranch:
     ) -> None:
         """/distill does not conflict with /interrupt — both route to separate branches."""
         workspace_id = _setup_workspace_and_membership(
-            client, auth_token, auth_user_id,
+            client,
+            auth_token,
+            auth_user_id,
             workspace_name="RT NoConflict Workspace",
             workspace_slug=f"rt-noconflict-{uuid.uuid4().hex[:6]}",
         )
         entity_slug = f"rt-noconflict-emp-{uuid.uuid4().hex[:6]}"
         entity_id = _create_entity(
-            client, auth_token, entity_slug, "RT NoConflict Entity",
+            client,
+            auth_token,
+            entity_slug,
+            "RT NoConflict Entity",
         )
         _create_instance(client, auth_token, entity_id, workspace_id)
 
-        _create_memory(client, auth_token, entity_id, kind="lesson",
-                       key="debug-memory-leak",
-                       content="A" * 80 + " We found that memory leaks happen"
-                                " when circular references are not broken.")
+        _create_memory(
+            client,
+            auth_token,
+            entity_id,
+            kind="lesson",
+            key="debug-memory-leak",
+            content="A" * 80 + " We found that memory leaks happen when circular references are not broken.",
+        )
 
         from app.core.directive_router import route_turn
         from app.core.preset_registry import is_control_command, is_learning_command

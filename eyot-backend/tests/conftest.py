@@ -33,9 +33,13 @@ _PROXY_ENV_VARS = (
     "https_proxy",
     "all_proxy",
 )
-_ORIGINAL_PROXY_ENV = {
-    name: os.environ[name] for name in _PROXY_ENV_VARS if name in os.environ
-}
+_ORIGINAL_PROXY_ENV = {name: os.environ[name] for name in _PROXY_ENV_VARS if name in os.environ}
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.failed and os.environ.get("EYOT_TEST_FAILURE_LOG"):
+        with open(os.environ["EYOT_TEST_FAILURE_LOG"], "a", encoding="utf-8") as output:
+            output.write(f"\n{report.nodeid}\n{report.longreprtext}\n")
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -153,7 +157,7 @@ async def session(db_url):
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def _clear_handlers():
+async def _clear_handlers(monkeypatch):
     """Reset global handler list + supervisor registry around every test.
 
     Critical per C4 review: without this, harness.* handlers pile up across
@@ -161,8 +165,17 @@ async def _clear_handlers():
     supervisor._registry entries, leftover event handlers, in-flight
     task queue singletons).
     """
+    from unittest.mock import AsyncMock
+
     import app.core.activation as act_mod
     import app.core.events as ev_mod
+    from app.services.k8s.client_manager import k8s_manager
+
+    # DB tests must never discover the contributor's real kubeconfig. Tests
+    # exercising deployment explicitly replace this with their fake client.
+    monkeypatch.setattr(k8s_manager, "get_gateway_client", AsyncMock(
+        side_effect=RuntimeError("Kubernetes must be mocked in database tests"),
+    ))
 
     try:
         from app.core.harness_supervisor import supervisor
@@ -179,6 +192,7 @@ async def _clear_handlers():
         from collections import defaultdict as _dd
 
         from app.main import app as _app
+
         _stack = _app.middleware_stack
         while _stack is not None:
             if hasattr(_stack, "_counters") and isinstance(getattr(_stack, "_counters", None), _dd):
@@ -320,13 +334,19 @@ async def instance_factory(session: AsyncSession, entity_factory, workspace_fact
     async def _make(**overrides):
         import uuid as _uuid
 
+        from app.models.entity import Entity
         from app.models.instance import Instance, InstanceStatus
+        from app.models.workspace import Workspace
 
         if "entity_id" not in overrides:
-            emp = await entity_factory()
+            workspace = (
+                await session.get(Workspace, overrides["workspace_id"]) if overrides.get("workspace_id") else None
+            )
+            emp = await entity_factory(**({"namespace_id": workspace.namespace_id} if workspace else {}))
             overrides["entity_id"] = emp.id
         if "workspace_id" not in overrides:
-            workspace = await workspace_factory()
+            emp = await session.get(Entity, overrides["entity_id"])
+            workspace = await workspace_factory(namespace_id=emp.namespace_id)
             overrides["workspace_id"] = workspace.id
         defaults = {
             "status": InstanceStatus.creating.value,
@@ -401,9 +421,7 @@ async def create_org_bundle(session: AsyncSession):
         await ensure_atom_genes(session)
         contract = None
         if user_id is not None and org is not None:
-            contract = await ensure_org_contract(
-                session, organization_id=org.id, user_id=user_id
-            )
+            contract = await ensure_org_contract(session, organization_id=org.id, user_id=user_id)
             await grant_atoms(session, contract.id, atoms)
 
         membership = None
@@ -443,18 +461,26 @@ async def client(db_url: str):
     db_mod._session_factory = None
     with TestClient(app) as tc:
         yield tc
+        # The application pool belongs to TestClient's portal loop.
+        if db_mod._engine is not None:
+            tc.portal.call(db_mod._engine.dispose)
+            db_mod._engine = None
+            db_mod._session_factory = None
     # P7.5: 清理事件 handler 全局列表，防止测试间跨污染
     import app.core.events as ev_mod
+
     ev_mod._handlers.clear()
     # P7.5-comprehensive-review: module-level `_pending_daily_report` would otherwise
     # prevent registration on subsequent queue instances (e.g., test lifespan re-entry).
     # Reset to None so the new queue always gets registered.
     import app.core.activation as act_mod
+
     act_mod._pending_daily_report = None
     act_mod._task_queue = None
     # P8 Supervisor 模块级单例清理（try/except 包裹，P8 后才存在）
     try:
         from app.core.harness_supervisor import supervisor
+
         supervisor._registry.clear()
     except ImportError:
         pass

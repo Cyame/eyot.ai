@@ -59,7 +59,7 @@ def _create_entity(client: TestClient, token: str, *, slug: str) -> dict:
 
 
 class TestNamespaceContracts:
-    def test_create_workspace_ensures_namespace_contract(
+    def test_create_workspace_does_not_grant_namespace_contract(
         self, client: TestClient, auth_token: str
     ) -> None:
         ns = _default_ns(client, auth_token)
@@ -73,10 +73,10 @@ class TestNamespaceContracts:
             headers=_h(auth_token),
         )
         assert contracts.status_code == 200, contracts.text
-        assert contracts.json()["total"] >= 1
+        assert contracts.json()["total"] == 0
         me = client.get("/api/v1/auth/me", headers=_h(auth_token)).json()
         user_ids = {c["user"]["id"] for c in contracts.json()["items"]}
-        assert me["id"] in user_ids
+        assert me["id"] not in user_ids
 
     def test_list_namespace_contracts(
         self, client: TestClient, auth_token: str
@@ -88,7 +88,7 @@ class TestNamespaceContracts:
             headers=_h(auth_token),
         )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["total"] >= 1
+        assert resp.json()["total"] == 0
 
 
 class TestIntroduceEntity:
@@ -155,8 +155,7 @@ class TestIntroduceEntity:
             f"/api/v1/messaging/memberships?workspace_id={ws['id']}",
             headers=_h(auth_token),
         )
-        assert mems.status_code == 200
-        assert mems.json()["total"] == 0
+        assert mems.status_code == 404
 
         ws_get = client.get(
             f"/api/v1/workspaces/{ws['id']}",

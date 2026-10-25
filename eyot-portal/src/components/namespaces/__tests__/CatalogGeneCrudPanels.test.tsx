@@ -5,10 +5,12 @@ import {
   buildConfigTemplate,
   CapabilityMarketTab,
   DeepSeaGenesPanel,
+  HumanGenesPanel,
   normalizeTagsInput,
   parseJsonObjectInput,
 } from '@/components/namespaces/CatalogGeneCrudPanels';
 import { api } from '@/lib/api';
+import { useSessionStore } from '@/stores/session';
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>();
@@ -686,5 +688,17 @@ describe('DeepSeaGenesPanel required_knowledge', () => {
         required_knowledge: ['debug-checklist'],
       });
     });
+  });
+});
+
+describe('HumanGenesPanel authorization', () => {
+  it('keeps the global catalog read-only for a tenant administrator', async () => {
+    useSessionStore.setState({
+      user: { user_id: 'tenant-admin', is_super_admin: false, token: 'test' },
+    });
+    mockedApi.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 50 });
+    render(<HumanGenesPanel t={t} />);
+    expect(await screen.findByRole('button', { name: 'namespaces.createUserGene' })).toBeDisabled();
+    useSessionStore.setState({ user: null });
   });
 });

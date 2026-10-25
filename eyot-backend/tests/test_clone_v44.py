@@ -690,7 +690,7 @@ class TestCloneOrganization:
         assert new_org_id not in ids
 
         direct = client.get(f"/api/v1/organizations/{new_org_id}", headers=_auth(other_token))
-        assert direct.status_code == 404
+        assert direct.status_code == 403
 
     @pytest.mark.asyncio
     async def test_clone_no_instances_copied(

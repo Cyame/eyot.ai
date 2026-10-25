@@ -527,7 +527,7 @@ class TestCombineJunctionBinding:
         for name in names:
             session.add(CapabilityMarketEntry(
                 name=name, type="skill", description=f"Test {name}",
-                created_via="manual",
+                created_via="manual", scope="system",
             ))
         await session.commit()
 
@@ -558,7 +558,10 @@ class TestCombineJunctionBinding:
         entity_id = _create_entity(client, auth_token)
         _create_instance(client, auth_token, entity_id, workspace_id)
 
-        bc = BaseClass(slug=f"v46-bc-{uuid.uuid4().hex[:6]}", name="V46 Base")
+        from app.models.organization import Namespace
+        entity = await session.get(Entity, entity_id)
+        ns = await session.get(Namespace, entity.namespace_id)
+        bc = BaseClass(slug=f"v46-bc-{uuid.uuid4().hex[:6]}", name="V46 Base", organization_id=ns.org_id)
         session.add(bc)
         await session.commit()
 

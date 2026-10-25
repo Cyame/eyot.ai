@@ -254,6 +254,11 @@ async def list_instances(
     Optional filters: ``entity_id``, ``workspace_id``, ``status``.
     """
     stmt = select(Instance).where(Instance.deleted_at.is_(None))
+    from app.core.list_scope import list_workspace_ids, valid_instance_ids
+
+    allowed_ws = await list_workspace_ids(db, current_user, x_organization_id, workspace_id=workspace_id)
+    stmt = stmt.where(Instance.workspace_id.in_(allowed_ws))
+    stmt = stmt.where(Instance.id.in_(valid_instance_ids()))
 
     if entity_id is not None:
         stmt = stmt.where(Instance.entity_id == entity_id)
@@ -266,15 +271,7 @@ async def list_instances(
             x_organization_id=x_organization_id,
         )
         stmt = stmt.where(Instance.workspace_id == workspace_id)
-    else:
-        stmt = stmt.where(
-            Instance.workspace_id.in_(
-                select(Membership.workspace_id).where(
-                    Membership.user_id == current_user.user_id,
-                    Membership.deleted_at.is_(None),
-                )
-            )
-        )
+
     if status is not None:
         stmt = stmt.where(Instance.status == status)
 

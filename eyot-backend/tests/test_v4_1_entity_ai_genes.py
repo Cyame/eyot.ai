@@ -265,14 +265,14 @@ class TestEntityAiGenesAggregate:
             json={"name": "Hijacked"},
         )
         assert forbidden_patch.status_code == 403
-        assert forbidden_patch.json()["error_code"] == "permission.denied"
+        assert forbidden_patch.json()["error_code"] == "organization.not_a_member"
 
         forbidden_delete = client.delete(
             f"/api/v1/entities/{entity_id}",
             headers=_auth(member_token),
         )
         assert forbidden_delete.status_code == 403
-        assert forbidden_delete.json()["error_code"] == "permission.denied"
+        assert forbidden_delete.json()["error_code"] == "organization.not_a_member"
 
         deleted = client.delete(
             f"/api/v1/entities/{entity_id}",

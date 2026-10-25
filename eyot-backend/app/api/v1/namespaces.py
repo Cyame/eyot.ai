@@ -123,22 +123,19 @@ async def list_namespaces(
     """
     from app.core.org_scope import resolve_current_org_id
 
-    ctx_org_id = await resolve_current_org_id(
-        db, current_user.user_id, x_organization_id
-    )
+    ctx_org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
     stmt = select(Namespace).where(Namespace.deleted_at.is_(None))
     # Prefer the resolved org context; legacy query param overrides when set.
-    effective_org = org_id or ctx_org_id
-    if effective_org is not None:
-        stmt = stmt.where(Namespace.org_id == effective_org)
+    effective_org = ctx_org_id or org_id
+    from app.core.list_scope import list_namespace_ids
+
+    allowed_ns = await list_namespace_ids(db, current_user, effective_org)
+    stmt = stmt.where(Namespace.id.in_(allowed_ns))
     stmt = stmt.order_by(Namespace.created_at)
     page = await paginate_offset(db, stmt, offset, min(limit, 200))
     ids = [item.id for item in page.items]
     stats = await _namespace_stats(db, ids)
-    page.items = [
-        _to_out_with_stats(item, *stats.get(item.id, (0, 0)))
-        for item in page.items
-    ]
+    page.items = [_to_out_with_stats(item, *stats.get(item.id, (0, 0))) for item in page.items]
     return page
 
 

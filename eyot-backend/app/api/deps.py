@@ -87,11 +87,15 @@ async def get_current_user(
             "User not found",
         )
 
-    return CurrentUser(
+    current = CurrentUser(
         user_id=user.id,
         is_super_admin=user.is_super_admin,
         token=token,
     )
+    from app.core.request_authorization import authorize_request
+
+    await authorize_request(request, db, current)
+    return current
 
 
 async def get_current_user_jwt_only(

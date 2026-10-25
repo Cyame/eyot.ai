@@ -313,7 +313,7 @@ class TestAiGeneOutCapabilities:
                     name=entry["name"],
                     type=entry["type"],
                     description=entry["description"],
-                    created_via="manual",
+                    created_via="manual", scope="system",
                 )
             )
         await session.commit()

@@ -12,7 +12,7 @@ from typing import Any, Iterable
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import NotFoundError
+from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.models.ai_gene import AiGene, BaseClassAiGene
 from app.models.base_class import BaseClass
 from app.models.capability_market import CapabilityMarketEntry
@@ -24,6 +24,14 @@ from app.models.junctions import (
 )
 
 _MIRROR_TYPES = ("skill", "tool", "mcp", "lsp", "command")
+
+
+async def entity_resource_visibility(db, entity_id, model):
+    from app.core.org_scope import scoped_visibility_clause
+    from app.core.resource_scope import load_resource_scope
+
+    scope = await load_resource_scope(db, "entity", entity_id)
+    return scoped_visibility_clause(model, scope.organization_id, None, namespace_id=scope.namespace_id)
 
 
 def build_capabilities_manifest(entries: Iterable[Any]) -> list[dict[str, Any]]:
@@ -85,6 +93,9 @@ async def _load_entity_gene_inline_capability_dicts(
     """
     from app.schemas.ai_gene import extract_manifest_capabilities
 
+    gene_visible = await entity_resource_visibility(db, entity_id, AiGene)
+    base_visible = await entity_resource_visibility(db, entity_id, BaseClass)
+
     genes: dict[str, dict | None] = {}
     explicit_result = await db.execute(
         select(AiGene.slug, AiGene.manifest)
@@ -93,6 +104,7 @@ async def _load_entity_gene_inline_capability_dicts(
             EntityAiGene.entity_id == entity_id,
             EntityAiGene.deleted_at.is_(None),
             AiGene.deleted_at.is_(None),
+            gene_visible,
         )
     )
     for slug, manifest in explicit_result.all():
@@ -103,6 +115,7 @@ async def _load_entity_gene_inline_capability_dicts(
             select(BaseClass).where(
                 BaseClass.slug == preset_slug,
                 BaseClass.deleted_at.is_(None),
+                base_visible,
             )
         )
         base_class = base_result.scalar_one_or_none()
@@ -114,6 +127,7 @@ async def _load_entity_gene_inline_capability_dicts(
                     BaseClassAiGene.base_class_id == base_class.id,
                     BaseClassAiGene.deleted_at.is_(None),
                     AiGene.deleted_at.is_(None),
+                    gene_visible,
                 )
             )
             for slug, manifest in inherited_result.all():
@@ -150,6 +164,7 @@ async def load_entity_capability_dicts(
     by-id lookup; when omitted the entity is loaded to resolve the
     base-class inheritance chain.
     """
+    visible = await entity_resource_visibility(db, entity_id, CapabilityMarketEntry)
     result = await db.execute(
         select(CapabilityMarketEntry)
         .join(
@@ -158,6 +173,7 @@ async def load_entity_capability_dicts(
         )
         .where(
             EntityCapability.entity_id == entity_id,
+            visible,
             EntityCapability.deleted_at.is_(None),
             CapabilityMarketEntry.deleted_at.is_(None),
         )
@@ -173,9 +189,7 @@ async def load_entity_capability_dicts(
         if row is not None and row.deleted_at is None:
             preset_slug = row.preset_slug
 
-    gene_caps = await _load_entity_gene_inline_capability_dicts(
-        db, entity_id, preset_slug
-    )
+    gene_caps = await _load_entity_gene_inline_capability_dicts(db, entity_id, preset_slug)
 
     junction_names = {cap["name"] for cap in junction}
     merged = list(junction)
@@ -187,10 +201,14 @@ async def load_entity_capability_dicts(
     return merged
 
 
-async def load_base_class_capability_dicts(
-    db: AsyncSession, base_class_id: str
-) -> list[dict[str, Any]]:
+async def load_base_class_capability_dicts(db: AsyncSession, base_class_id: str) -> list[dict[str, Any]]:
     """Junction-read: a BaseClass's capabilities as legacy-shaped dicts."""
+    from app.core.org_scope import scoped_visibility_clause
+
+    base_class = await db.get(BaseClass, base_class_id)
+    visible = scoped_visibility_clause(
+        CapabilityMarketEntry, base_class.organization_id, None, namespace_id=base_class.namespace_id
+    )
     result = await db.execute(
         select(CapabilityMarketEntry)
         .join(
@@ -199,6 +217,7 @@ async def load_base_class_capability_dicts(
         )
         .where(
             BaseClassCapability.base_class_id == base_class_id,
+            visible,
             BaseClassCapability.deleted_at.is_(None),
             CapabilityMarketEntry.deleted_at.is_(None),
         )
@@ -209,11 +228,13 @@ async def load_base_class_capability_dicts(
 
 async def load_entity_gene_refs(db: AsyncSession, entity_id: str) -> list[str]:
     """Junction-read: AiGene slugs attached to an Entity."""
+    visible = await entity_resource_visibility(db, entity_id, AiGene)
     result = await db.execute(
         select(AiGene.slug)
         .join(EntityAiGene, EntityAiGene.ai_gene_id == AiGene.id)
         .where(
             EntityAiGene.entity_id == entity_id,
+            visible,
             EntityAiGene.deleted_at.is_(None),
             AiGene.deleted_at.is_(None),
         )
@@ -222,9 +243,7 @@ async def load_entity_gene_refs(db: AsyncSession, entity_id: str) -> list[str]:
     return list(result.scalars().all())
 
 
-async def load_entity_ai_gene_dicts(
-    db: AsyncSession, entity: Entity
-) -> list[dict[str, Any]]:
+async def load_entity_ai_gene_dicts(db: AsyncSession, entity: Entity) -> list[dict[str, Any]]:
     """Junction-read: an Entity's AI genes as ``{"slug", "source"}`` dicts.
 
     Genes attached explicitly via the ``entity_ai_genes`` junction are
@@ -236,19 +255,19 @@ async def load_entity_ai_gene_dicts(
     reported once, with the explicit ``extra_added`` attachment winning.
     """
     explicit: list[dict[str, Any]] = []
+    visible = await entity_resource_visibility(db, entity.id, AiGene)
     result = await db.execute(
         select(AiGene.slug)
         .join(EntityAiGene, EntityAiGene.ai_gene_id == AiGene.id)
         .where(
             EntityAiGene.entity_id == entity.id,
+            visible,
             EntityAiGene.deleted_at.is_(None),
             AiGene.deleted_at.is_(None),
         )
         .order_by(AiGene.slug)
     )
-    explicit = [
-        {"slug": slug, "source": "extra_added"} for slug in result.scalars().all()
-    ]
+    explicit = [{"slug": slug, "source": "extra_added"} for slug in result.scalars().all()]
 
     inherited: list[dict[str, Any]] = []
     if entity.preset_slug:
@@ -256,6 +275,7 @@ async def load_entity_ai_gene_dicts(
             select(BaseClass).where(
                 BaseClass.slug == entity.preset_slug,
                 BaseClass.deleted_at.is_(None),
+                await entity_resource_visibility(db, entity.id, BaseClass),
             )
         )
         base_class = base_result.scalar_one_or_none()
@@ -267,13 +287,11 @@ async def load_entity_ai_gene_dicts(
                     BaseClassAiGene.base_class_id == base_class.id,
                     BaseClassAiGene.deleted_at.is_(None),
                     AiGene.deleted_at.is_(None),
+                    visible,
                 )
                 .order_by(AiGene.slug)
             )
-            inherited = [
-                {"slug": slug, "source": "from_base_class"}
-                for slug in inherited_result.scalars().all()
-            ]
+            inherited = [{"slug": slug, "source": "from_base_class"} for slug in inherited_result.scalars().all()]
 
     explicit_slugs = {gene["slug"] for gene in explicit}
     merged = list(explicit)
@@ -317,6 +335,12 @@ async def upsert_capability(
     source_entity_slug: str | None = None,
 ) -> CapabilityMarketEntry:
     """Idempotent upsert keyed on active ``name`` (partial unique)."""
+    if scope != "system" and organization_id is None:
+        raise ValidationError(
+            "scope.organization_required",
+            "errors.scope.organization_required",
+            "Tenant capabilities require an organization",
+        )
     result = await db.execute(
         select(CapabilityMarketEntry).where(
             CapabilityMarketEntry.name == name,
@@ -325,6 +349,12 @@ async def upsert_capability(
     )
     cap = result.scalar_one_or_none()
     if cap is not None:
+        if cap.scope == "system" and scope != "system":
+            return cap  # referencing a read-only preset does not mutate it
+        if (cap.scope, cap.organization_id, cap.namespace_id) != (scope, organization_id, namespace_id):
+            raise ConflictError(
+                "capability.name_taken", "errors.capability.name_taken", "Capability name is unavailable"
+            )
         return cap
     cap = CapabilityMarketEntry(
         name=name,
@@ -343,9 +373,7 @@ async def upsert_capability(
     return cap
 
 
-async def attach_entity_capability(
-    db: AsyncSession, *, entity_id: str, capability_id: str
-) -> None:
+async def attach_entity_capability(db: AsyncSession, *, entity_id: str, capability_id: str) -> None:
     """Idempotently link an Entity to a capability."""
     result = await db.execute(
         select(EntityCapability).where(
@@ -359,9 +387,7 @@ async def attach_entity_capability(
         await db.flush()
 
 
-async def attach_base_class_capability(
-    db: AsyncSession, *, base_class_id: str, capability_id: str
-) -> None:
+async def attach_base_class_capability(db: AsyncSession, *, base_class_id: str, capability_id: str) -> None:
     """Idempotently link a BaseClass to a capability."""
     result = await db.execute(
         select(BaseClassCapability).where(
@@ -371,17 +397,11 @@ async def attach_base_class_capability(
         )
     )
     if result.scalar_one_or_none() is None:
-        db.add(
-            BaseClassCapability(
-                base_class_id=base_class_id, capability_id=capability_id
-            )
-        )
+        db.add(BaseClassCapability(base_class_id=base_class_id, capability_id=capability_id))
         await db.flush()
 
 
-async def detach_entity_capability(
-    db: AsyncSession, *, entity_id: str, capability_id: str
-) -> None:
+async def detach_entity_capability(db: AsyncSession, *, entity_id: str, capability_id: str) -> None:
     """Soft-delete Entity ↔ capability junction."""
     result = await db.execute(
         select(EntityCapability).where(
@@ -401,9 +421,7 @@ async def detach_entity_capability(
     await db.flush()
 
 
-async def detach_base_class_capability(
-    db: AsyncSession, *, base_class_id: str, capability_id: str
-) -> None:
+async def detach_base_class_capability(db: AsyncSession, *, base_class_id: str, capability_id: str) -> None:
     """Soft-delete BaseClass ↔ capability junction."""
     result = await db.execute(
         select(BaseClassCapability).where(
@@ -423,9 +441,7 @@ async def detach_base_class_capability(
     await db.flush()
 
 
-async def attach_entity_ai_gene(
-    db: AsyncSession, *, entity_id: str, ai_gene_id: str
-) -> None:
+async def attach_entity_ai_gene(db: AsyncSession, *, entity_id: str, ai_gene_id: str) -> None:
     """Idempotently link an Entity to an AiGene."""
     result = await db.execute(
         select(EntityAiGene).where(
@@ -439,9 +455,7 @@ async def attach_entity_ai_gene(
         await db.flush()
 
 
-async def detach_entity_ai_gene(
-    db: AsyncSession, *, entity_id: str, ai_gene_id: str
-) -> None:
+async def detach_entity_ai_gene(db: AsyncSession, *, entity_id: str, ai_gene_id: str) -> None:
     """Soft-delete Entity ↔ AiGene junction."""
     result = await db.execute(
         select(EntityAiGene).where(
@@ -461,9 +475,7 @@ async def detach_entity_ai_gene(
     await db.flush()
 
 
-async def attach_base_class_ai_gene(
-    db: AsyncSession, *, base_class_id: str, ai_gene_id: str
-) -> None:
+async def attach_base_class_ai_gene(db: AsyncSession, *, base_class_id: str, ai_gene_id: str) -> None:
     """Idempotently link a BaseClass to an AiGene."""
     result = await db.execute(
         select(BaseClassAiGene).where(
@@ -477,9 +489,7 @@ async def attach_base_class_ai_gene(
         await db.flush()
 
 
-async def detach_base_class_ai_gene(
-    db: AsyncSession, *, base_class_id: str, ai_gene_id: str
-) -> None:
+async def detach_base_class_ai_gene(db: AsyncSession, *, base_class_id: str, ai_gene_id: str) -> None:
     """Soft-delete BaseClass ↔ AiGene junction."""
     result = await db.execute(
         select(BaseClassAiGene).where(

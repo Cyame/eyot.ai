@@ -121,6 +121,7 @@ async def resolve_instance_agent_config(
     v4.0: capabilities / gene refs are JOINed from the junction tables.
     """
     from app.core.capabilities import (
+        entity_resource_visibility,
         load_entity_capability_dicts,
         load_entity_gene_refs,
     )
@@ -137,6 +138,7 @@ async def resolve_instance_agent_config(
             select(BaseClass).where(
                 BaseClass.slug.in_(wanted),
                 BaseClass.deleted_at.is_(None),
+                await entity_resource_visibility(db, entity.id, BaseClass),
             )
         )
         by_slug = {row.slug: row for row in result.scalars().all()}

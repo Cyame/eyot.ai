@@ -19,7 +19,6 @@ from sqlalchemy import func, select, update
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
 from app.core.errors import ConflictError, NotFoundError
-from app.core.namespace_contract import ensure_namespace_contract
 from app.core.openapi import add_error_responses
 from app.core.pagination import OffsetPage, paginate_offset
 from app.core.tenant import resolve_namespace_id
@@ -39,13 +38,16 @@ async def list_workspaces(
     limit: int = 50,
     offset: int = 0,
     namespace_id: str | None = Query(None),
+    x_organization_id: XOrgIdHeader = None,
 ) -> OffsetPage:
     """Return a paginated list of active (non-deleted) workspaces."""
-    stmt = (
-        select(Workspace)
-        .where(Workspace.deleted_at.is_(None))
-        .order_by(Workspace.created_at)
+    stmt = select(Workspace).where(Workspace.deleted_at.is_(None)).order_by(Workspace.created_at)
+    from app.core.list_scope import list_namespace_ids
+
+    allowed_ns = await list_namespace_ids(
+        db, current_user, x_organization_id, namespace_id=namespace_id, permission="can_view_workspace"
     )
+    stmt = stmt.where(Workspace.namespace_id.in_(allowed_ns))
     if namespace_id is not None:
         stmt = stmt.where(Workspace.namespace_id == namespace_id)
     return await paginate_offset(db, stmt, offset, min(limit, 200))
@@ -76,6 +78,7 @@ async def create_workspace(
     body: WorkspaceCreate,
     db: DB,
     current_user: CurrentUserDep,
+    x_organization_id: XOrgIdHeader = None,
 ) -> Workspace:
     """Create a new workspace.
 
@@ -91,7 +94,10 @@ async def create_workspace(
 
     Raises 409 if an workspace with the same slug already exists (active).
     """
-    namespace_id = await resolve_namespace_id(db, body.namespace_id)
+    from app.core.org_scope import resolve_current_org_id
+
+    org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
+    namespace_id = await resolve_namespace_id(db, body.namespace_id, organization_id=org_id)
     # v4.0 audit fix: creating a workspace in a namespace requires the
     # can_manage_workspace atom (org- or namespace-grant) — without this gate
     # any authenticated user could create workspaces in any org and self-grant
@@ -137,33 +143,6 @@ async def create_workspace(
 
     await ensure_cerebellum_entity_and_instance(db, workspace.id)
     db.add(Vault(workspace_id=workspace.id))
-
-    await ensure_namespace_contract(
-        db,
-        namespace_id=namespace_id,
-        user_id=current_user.user_id,
-    )
-
-    # v4.0 transitional: grant the creator workspace-scope atoms on the org
-    # so require_workspace_permission passes (replaces role='owner').
-    from app.core.org_contract import ensure_org_contract, grant_atoms
-    from app.models.organization import Namespace
-
-    ns = await db.get(Namespace, namespace_id)
-    if ns is not None:
-        contract = await ensure_org_contract(
-            db, organization_id=ns.org_id, user_id=current_user.user_id
-        )
-        await grant_atoms(
-            db,
-            contract.id,
-            (
-                "can_view_workspace",
-                "can_edit_workspace",
-                "can_operate_workspace",
-                "can_manage_workspace",
-            ),
-        )
 
     # P14b-onboard2: auto-add the creator as a presence membership so the
     # workspace is immediately navigable. (0, 0) is fine because the creator

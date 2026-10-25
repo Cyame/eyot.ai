@@ -246,8 +246,8 @@ class TestListMembers:
             f"/api/v1/organizations/{org['id']}/members",
             headers=_auth(outsider_token),
         )
-        assert resp.status_code == 404
-        assert resp.json()["error_code"] == "organization.not_found"
+        assert resp.status_code == 403
+        assert resp.json()["error_code"] == "organization.not_a_member"
 
     def test_unknown_org_404(self, client: TestClient) -> None:
         _register(client, "om-uo-sa", "om-uo-sa@t.co")
@@ -402,7 +402,7 @@ class TestPostMember:
             headers=_auth(outsider_token),
             json={"user_id": target_id, "atom_slugs": ["can_view_workspace"]},
         )
-        assert resp.status_code == 404
+        assert resp.status_code == 403
 
 
 class TestPatchMember:
@@ -484,7 +484,7 @@ class TestPatchMember:
             headers=_auth(outsider_token),
             json={"atom_slugs": ["can_view_workspace"]},
         )
-        assert resp.status_code == 404
+        assert resp.status_code == 403
 
 
 class TestDeleteMember:

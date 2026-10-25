@@ -15,13 +15,9 @@ from __future__ import annotations
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ForbiddenError, NotFoundError, ValidationError
+from app.core.errors import NotFoundError, ValidationError
 from app.core.scope_guard import VALID_SCOPES
 from app.models.organization import Organization
-from app.models.organization_contract import (
-    OrganizationContract,
-    OrganizationContractGene,
-)
 from app.models.user import User
 
 
@@ -44,70 +40,37 @@ async def resolve_current_org_id(
                 "errors.organization.not_found",
                 f"Organization '{x_organization_id}' not found",
             )
-        user = await db.get(User, user_id)
-        if user is None or user.deleted_at is not None:
-            raise ForbiddenError(
-                "auth.user_not_found",
-                "errors.auth.user_not_found",
-                f"User '{user_id}' not found",
-                details={"user_id": user_id},
-            )
-        if not user.is_super_admin:
-            contract = await db.execute(
-                select(OrganizationContract.id).where(
-                    OrganizationContract.user_id == user_id,
-                    OrganizationContract.organization_id == org.id,
-                    OrganizationContract.deleted_at.is_(None),
-                )
-            )
-            if contract.scalar_one_or_none() is None:
-                raise ForbiddenError(
-                    "organization.not_a_member",
-                    "errors.organization.not_a_member",
-                    f"User '{user_id}' is not a member of organization '{org.id}'",
-                    details={"user_id": user_id, "organization_id": org.id},
-                )
-            # Design §3.6: a contract with zero active gene atoms is treated
-            # as non-member for org-level access.
-            atom = await db.execute(
-                select(OrganizationContractGene.id)
-                .join(
-                    OrganizationContract,
-                    OrganizationContract.id == OrganizationContractGene.contract_id,
-                )
-                .where(
-                    OrganizationContract.organization_id == org.id,
-                    OrganizationContract.user_id == user_id,
-                    OrganizationContract.deleted_at.is_(None),
-                    OrganizationContractGene.deleted_at.is_(None),
-                )
-                .limit(1)
-            )
-            if atom.scalar_one_or_none() is None:
-                raise ForbiddenError(
-                    "organization.not_a_member",
-                    "errors.organization.not_a_member",
-                    f"User '{user_id}' is not a member of organization '{org.id}'",
-                    details={"user_id": user_id, "organization_id": org.id},
-                )
+        from app.core.permissions import require_org_access
+
+        await require_org_access(db, user_id, org.id)
         return org.id
 
-    result = await db.execute(
-        select(OrganizationContract.organization_id)
-        .where(
-            OrganizationContract.user_id == user_id,
-            OrganizationContract.deleted_at.is_(None),
+    from app.core.permissions import active_org_ids
+
+    org_ids = list((await db.execute(active_org_ids(user_id))).scalars())
+    user = await db.get(User, user_id)
+    if not org_ids and user is not None and user.deleted_at is None and user.is_super_admin:
+        org_ids = list(
+            (
+                await db.execute(
+                    select(Organization.id)
+                    .where(
+                        Organization.deleted_at.is_(None),
+                    )
+                    .limit(2)
+                )
+            ).scalars()
         )
-        .distinct()
-    )
-    org_ids = list(result.scalars().all())
-    if len(org_ids) == 1:
-        return org_ids[0]
-    return None
+    return org_ids[0] if len(org_ids) == 1 else None
 
 
 def scoped_visibility_clause(
-    model, org_id: str | None, scope_filter: str | None, *, include_workspace: bool = False
+    model,
+    org_id: str | None,
+    scope_filter: str | None,
+    *,
+    include_workspace: bool = False,
+    namespace_id: str | None = None,
 ):
     """SQLAlchemy filter for scoped rows visible to *org_id*.
 
@@ -122,15 +85,29 @@ def scoped_visibility_clause(
     if org_id is None:
         visibility = model.scope == "system"
     else:
+        from app.models.organization import Namespace
+        from app.models.workspace import Workspace
+
+        active_ns = select(Namespace.id).where(Namespace.org_id == org_id, Namespace.deleted_at.is_(None))
+        if namespace_id is not None:
+            active_ns = active_ns.where(Namespace.id == namespace_id)
         workspace_branch = []
         if include_workspace:
             workspace_branch.append(
-                and_(model.scope == "workspace", model.organization_id == org_id)
+                and_(
+                    model.scope == "workspace",
+                    model.organization_id == org_id,
+                    model.workspace_id.in_(
+                        select(Workspace.id).where(
+                            Workspace.namespace_id.in_(active_ns), Workspace.deleted_at.is_(None)
+                        )
+                    ),
+                )
             )
         visibility = or_(
             model.scope == "system",
             and_(model.scope == "org", model.organization_id == org_id),
-            and_(model.scope == "namespace", model.organization_id == org_id),
+            and_(model.scope == "namespace", model.organization_id == org_id, model.namespace_id.in_(active_ns)),
             *workspace_branch,
         )
 
@@ -160,7 +137,7 @@ def validate_scope_fks(
     organization_id (ns/ws null); namespace requires organization_id +
     namespace_id (ws null); workspace requires all three.
     """
-    if scope not in VALID_SCOPES:
+    if not isinstance(scope, str) or scope not in VALID_SCOPES:
         raise ValidationError(
             "scope.invalid",
             "errors.scope.invalid",

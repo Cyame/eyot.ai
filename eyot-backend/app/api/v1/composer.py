@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
@@ -157,9 +157,11 @@ async def list_composer_transcript(
     items = await enrich_composer_message_items(db, rows)
     return {"items": items, "total": len(items)}
 
+
 @router.get("/workspaces/{workspace_id}/composer/stream")
 async def composer_stream(
     workspace_id: str,
+    request: Request,
     turn_id: str = Query(...),
     db: DB = None,
     current_user: CurrentUserDep = None,
@@ -176,8 +178,17 @@ async def composer_stream(
         )
 
     async def event_gen():
+        from app.core.stream_authorization import stream_access_allowed
+
+        async def allowed():
+            return await stream_access_allowed(
+                current_user.user_id, workspace_id, request.headers.get("X-Organization-Id")
+            )
+
         terminal_seen = False
         for frame in list(state.history):
+            if not await allowed():
+                return
             event_name = str(frame.get("type", "message")).replace(".", "_")
             yield f"event: {event_name}\ndata: {json.dumps(frame)}\n\n"
             if frame.get("type") in ("chat.response.done", "chat.response.error"):
@@ -193,12 +204,16 @@ async def composer_stream(
             try:
                 frame = await asyncio.wait_for(state.queue.get(), timeout=30.0)
             except TimeoutError:
+                if not await allowed():
+                    return
                 yield f"event: ping\ndata: {json.dumps({'type': 'ping'})}\n\n"
                 if state.status in ("completed", "failed"):
                     break
                 continue
             if frame is None:
                 break
+            if not await allowed():
+                return
             event_name = str(frame.get("type", "message")).replace(".", "_")
             yield f"event: {event_name}\ndata: {json.dumps(frame)}\n\n"
             if frame.get("type") in (

@@ -188,7 +188,7 @@ class TestMeetingLifecycle:
         assert resp.status_code == 200
         assert resp.json()["status"] == "cancelled"
 
-    def test_unknown_membership_rejected_400(
+    def test_unknown_membership_rejected_404(
         self, client: TestClient, auth_token: str
     ) -> None:
         wid = _workspace(client, auth_token, "mtg-bad")
@@ -204,10 +204,10 @@ class TestMeetingLifecycle:
                 "participant_membership_ids": ["does-not-exist"],
             },
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 404
         assert (
             resp.json()["message_key"]
-            == "errors.meeting.membership_not_in_workspace"
+            == "errors.membership.not_found"
         )
 
     def test_meeting_not_found_404(self, client: TestClient, auth_token: str) -> None:
@@ -453,13 +453,15 @@ class TestBrainstemRunner:
         from app.models.central_hub import BrainstemSchedule
 
         wid = _workspace(client, auth_token, "bs-tick")
+        inst = await instance_factory(workspace_id=wid)
+        await session.commit()
         resp = client.post(
             f"/api/v1/central-hubs/{wid}/brainstem/schedules",
             headers=_h(auth_token),
             json={
                 "name": "tick",
                 "cron_expr": "* * * * *",
-                "action_payload": {"instance_id": "fake", "delivery_mode": "wake"},
+                "action_payload": {"instance_id": inst.id, "delivery_mode": "wake"},
             },
         )
         assert resp.status_code == 201
@@ -467,7 +469,6 @@ class TestBrainstemRunner:
         sched = await session.get(BrainstemSchedule, schedule_id)
         assert sched.next_run_at is not None
         sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
-        inst = await instance_factory()
         sched.action_payload = {"instance_id": inst.id, "delivery_mode": "notify"}
         await session.commit()
 
@@ -506,7 +507,8 @@ class TestBrainstemRunner:
         from app.models.central_hub import BrainstemSchedule
 
         wid = _workspace(client, auth_token, "bs-skip")
-        inst = await instance_factory()
+        inst = await instance_factory(workspace_id=wid)
+        await session.commit()
         r1 = client.post(
             f"/api/v1/central-hubs/{wid}/brainstem/schedules",
             headers=_h(auth_token),
