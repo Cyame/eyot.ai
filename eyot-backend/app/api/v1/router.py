@@ -28,6 +28,7 @@ from app.api.v1.namespace_contracts import router as namespace_contracts_router
 from app.api.v1.namespaces import router as namespaces_router
 from app.api.v1.organizations import router as organizations_router
 from app.api.v1.provider_catalog import router as provider_catalog_router
+from app.api.v1.runtime_internal import router as runtime_internal_router
 from app.api.v1.system import router as system_router
 from app.api.v1.system_hub import router as system_hub_router
 from app.api.v1.tunnel import router as tunnel_router
@@ -51,6 +52,7 @@ api_router.include_router(events_router)
 api_router.include_router(harness_router)
 api_router.include_router(instances_router)
 api_router.include_router(internal_router)
+api_router.include_router(runtime_internal_router)
 api_router.include_router(knowledge_router)
 api_router.include_router(knowledge_dimensions_router)
 api_router.include_router(learning_router)

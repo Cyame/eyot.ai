@@ -25,9 +25,17 @@ class InstanceLoopStateOut(BaseModel):
     instance_id: str
     loop_status: str
     continuation_count: int
-    total_token_estimate: int
+    total_token_estimate: int | None
     last_checkpoint_at: datetime | None = None
     breaker_config: dict
+    host_connected: bool | None = None
+    runtime_ready: bool | None = None
+    observed_at: datetime | None = None
+    stale: bool | None = None
+    active_execution_id: str | None = None
+    execution_status: str | None = None
+    usage_kind: str | None = None
+    breaker_reason: str | None = None
 
 
 class BoulderSnapshotOut(BaseModel):

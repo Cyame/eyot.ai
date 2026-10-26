@@ -75,13 +75,20 @@ async def lifespan(app: FastAPI):
 
     queue.register_task("idle_check", idle_check_handler)
     try:
-        await supervisor.start()
-        await queue.enqueue("idle_check", delay=0, payload={"task_queue": queue})
         register_activation_consumer()
-        async with get_session_factory()() as rehydrate_session:
-            await supervisor.rehydrate(rehydrate_session)
+        if not settings.EYOT_RUNTIME_V2_ENABLED:
+            await supervisor.start()
+            await queue.enqueue("idle_check", delay=0, payload={"task_queue": queue})
+            async with get_session_factory()() as rehydrate_session:
+                await supervisor.rehydrate(rehydrate_session)
     except Exception:
         logger.opt(exception=True).warning("Harness supervisor init failed; continuing without rehydrate")
+
+    runtime_coordinator = None
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.services.runtime_coordinator import run_coordinator
+
+        runtime_coordinator = asyncio.create_task(run_coordinator())
 
     # Seed BEFORE the preset registry so a missing animal (coyote) is in the
     # DB the first time spawn looks it up. Test clones skip: they are seeded
@@ -159,6 +166,12 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.opt(exception=True).error("Failed to emit system.shutdown event")
 
+    if runtime_coordinator:
+        runtime_coordinator.cancel()
+        try:
+            await runtime_coordinator
+        except asyncio.CancelledError:
+            pass
     await queue.stop()
 
     try:

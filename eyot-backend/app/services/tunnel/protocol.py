@@ -27,6 +27,8 @@ class TunnelMessageType(str, Enum):
     CHAT_RESPONSE_ERROR = "chat.response.error"
     CHAT_RESPONSE_ACTIVITY = "chat.response.activity"
     PONG = "pong"
+    RUNTIME_EVENT = "runtime.event"
+    RUNTIME_ACK = "runtime.ack"
 
 
 @dataclass

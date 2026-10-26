@@ -25,6 +25,8 @@ class TunnelConnection:
     websocket: WebSocket
     credential: str | None = field(default=None, repr=False)
     connected_at: float = field(default_factory=time.monotonic)
+    contract_version: int = 1
+    owner_epoch: int = 0
 
 
 class TunnelHub:
@@ -43,7 +45,11 @@ class TunnelHub:
     def connected_instance_ids(self) -> list[str]:
         return [iid for iid in self._connections if self.is_connected(iid)]
 
-    async def register(self, instance_id: str, websocket: WebSocket, *, credential: str | None = None) -> None:
+    def connection(self, instance_id: str) -> TunnelConnection | None:
+        return self._connections.get(instance_id)
+
+    async def register(self, instance_id: str, websocket: WebSocket, *, credential: str | None = None,
+                       contract_version: int = 1, owner_epoch: int = 0) -> None:
         async with self._lock:
             old = self._connections.get(instance_id)
             if old is not None and old.websocket is not websocket:
@@ -52,7 +58,8 @@ class TunnelHub:
                 except Exception:  # noqa: BLE001
                     logger.debug("failed closing superseded tunnel", exc_info=True)
             self._connections[instance_id] = TunnelConnection(
-                instance_id=instance_id, websocket=websocket, credential=credential
+                instance_id=instance_id, websocket=websocket, credential=credential,
+                contract_version=contract_version, owner_epoch=owner_epoch,
             )
             logger.info("tunnel registered instance_id=%s", instance_id)
 

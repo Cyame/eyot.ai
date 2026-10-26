@@ -68,6 +68,7 @@ async def claim_owner(db: AsyncSession, instance_id: str, owner_id: str, support
         if execution:
             execution.status = "recovering"
             execution.owner_epoch = state.owner_epoch
+            execution.result = {**(execution.result or {}), "_recovery_required": True}
     elif not state.owner_id:
         state.owner_epoch += 1
     state.owner_id = owner_id

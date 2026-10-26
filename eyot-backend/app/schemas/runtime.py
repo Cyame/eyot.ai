@@ -14,7 +14,7 @@ RuntimeEventKind = Literal[
     "heartbeat", "execution.started", "execution.settled", "execution.failed",
     "input.accepted", "input.applied", "input.failed", "input.recorded",
     "control.accepted", "control.applied", "control.failed",
-    "checkpoint", "usage", "report", "recovery.required",
+    "checkpoint", "usage", "report", "phase", "owner.stopped", "recovery.required",
 ]
 
 

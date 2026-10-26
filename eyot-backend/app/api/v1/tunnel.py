@@ -6,6 +6,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 
 from app.core.db import get_session_factory
 from app.core.errors import EyotError
@@ -82,10 +83,27 @@ async def tunnel_connect(websocket: WebSocket) -> None:
         await websocket.close(code=4003, reason="invalid_credentials")
         return
 
-    await tunnel_hub.register(instance_id, websocket, credential=token)
+    from app.core.config import settings
+
+    version = msg.payload.get("contract_version", 1)
+    auth_result = {"instance_id": instance_id, "contract_version": 1}
+    if version == 2 and settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.services.runtime_transport import authenticate_runtime
+
+        try:
+            async with get_session_factory()() as db:
+                auth_result = await authenticate_runtime(db, instance_id, msg.payload)
+        except (EyotError, ValidationError) as exc:
+            await _safe_send(websocket, TunnelMessage(type="auth.error", payload={
+                "reason": getattr(exc, "error_code", "runtime.claim_invalid")}))
+            await websocket.close(code=4009, reason="runtime_claim_rejected")
+            return
+    await tunnel_hub.register(instance_id, websocket, credential=token,
+                              contract_version=auth_result["contract_version"],
+                              owner_epoch=auth_result.get("owner_epoch", 0))
     await _safe_send(
         websocket,
-        TunnelMessage(type=TunnelMessageType.AUTH_OK.value, payload={"instance_id": instance_id}),
+        TunnelMessage(type=TunnelMessageType.AUTH_OK.value, payload=auth_result),
     )
 
     ping_task = asyncio.create_task(_ping_loop(websocket, instance_id, token))
@@ -103,7 +121,13 @@ async def tunnel_connect(websocket: WebSocket) -> None:
             inbound = TunnelMessage.from_dict(data)
             if inbound.type == TunnelMessageType.PONG.value:
                 continue
-            await ingest_host_frame(instance_id, inbound)
+            if auth_result["contract_version"] == 2:
+                from app.services.runtime_transport import receive_runtime
+
+                result = await receive_runtime(instance_id, inbound, auth_result["owner_epoch"])
+                await _safe_send(websocket, TunnelMessage(type="runtime.ack", reply_to=inbound.id, payload=result))
+            else:
+                await ingest_host_frame(instance_id, inbound)
     finally:
         ping_task.cancel()
         try:

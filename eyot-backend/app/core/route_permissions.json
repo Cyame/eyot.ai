@@ -842,5 +842,17 @@
   "workspaces.introduce_entity": {
     "audience": "tenant",
     "permission": "can_operate_workspace"
+  },
+  "runtime_internal.runtime_context": {
+    "audience": "instance",
+    "permission": null
+  },
+  "runtime_internal.runtime_tool": {
+    "audience": "instance",
+    "permission": null
+  },
+  "harness.get_control_request": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
   }
 }

@@ -142,6 +142,7 @@ async def route_turn(
                     workspace_id=workspace_id,
                     directive=directive,
                     target_slug=target_slug,
+                    from_user_id=from_user_id,
                 )
             )
             continue
@@ -242,6 +243,7 @@ async def _route_control_directive(
     workspace_id: str,
     directive: Directive,
     target_slug: str | None,
+    from_user_id: str | None = None,
 ) -> DirectiveResult:
     """Route a control command to the Harness Supervisor.
 
@@ -305,9 +307,14 @@ async def _route_control_directive(
             results=[],
         )
 
+    from app.core.config import settings
     from app.core.harness_supervisor import supervisor
 
-    if directive.cmd == "/interrupt":
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.services.runtime_controls import request_control
+
+        await request_control(session, instance.id, directive.cmd.lstrip("/"), requested_by=from_user_id)
+    elif directive.cmd == "/interrupt":
         await supervisor.handle_interrupt(instance.id, session)
     elif directive.cmd == "/pause":
         await supervisor.handle_pause(instance.id, session)
