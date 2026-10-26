@@ -18,9 +18,9 @@
     "idle_timeout:real_breaker_interrupt_confirmed_by_native_executor"
   ],
   "external_paid_calls": 0,
-  "run_id": "2cbff27332f3",
-  "source_commit": "5abe28c8445e6db985173bea08948b740ed2cbfd",
-  "verification_commit": "5abe28c8445e6db985173bea08948b740ed2cbfd",
+  "run_id": "a33410569c21",
+  "source_commit": "65334b3a28e61d3ff761d7bff226c5f9c7c1896e",
+  "verification_commit": "65334b3a28e61d3ff761d7bff226c5f9c7c1896e",
   "provider_requests": [
     {
       "label": "a",
@@ -104,7 +104,16 @@
     }
   ],
   "runtime_images": {
-    "backend": "sha256:f39a4d5fd188d7577035fe12ce4aca9ffc58dfd62708691f2893b8f78cbeb260",
-    "host": "localhost:5001/eyot-instance-base@sha256:69ba60efa885e6d9a23bafb61734383eb99ae3293a61fb5869ac7c70dc429a48"
+    "backend": "sha256:638eededecb739ec36a3c4eccf78c11d8a54c821096f3345258fd741bcbe52c6",
+    "host": "localhost:5001/eyot-instance-base@sha256:69ba60efa885e6d9a23bafb61734383eb99ae3293a61fb5869ac7c70dc429a48",
+    "portal": "sha256:25d143d7142bad4e306ac31f1a08ea1320b246e6b73ecc2e6602f9d8e3a356b0"
+  },
+  "deployment": {
+    "namespace": "eyot",
+    "runtime_v2_enabled": true,
+    "backend_ready": true,
+    "portal_ready": true,
+    "postgres_ready": true,
+    "browser_smoke": "login form rendered with JavaScript in Chromium"
   }
 }

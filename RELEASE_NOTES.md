@@ -10,7 +10,7 @@ for the version they will become. The first tagged release is **1.0**.
 
 ## 0.5.6
 
-开发版本：`0.5.6.dev1`，工序 B（G05–G11、G19）实现与隔离真实链路验收通过，部署清单启用中立执行契约 v2。
+开发版本：`0.5.6.dev1`，工序 B（G05–G11、G19）已完成实现、验收并部署，默认部署路径启用中立执行契约 v2。
 
 - 单一权威执行者、持久队列、应用回执与 owner fencing；运行中追加输入共享执行和回复。
 - 真实 pause/resume/interrupt、四种 breaker、Boulder 安全恢复；实际经验自动写回 Entity Memory。
