@@ -93,7 +93,7 @@ def save(state, path):
     path.write_text(json.dumps(state, indent=2) + "\n")
 
 
-async def seed_database(dsn, database, service):
+async def seed_database(dsn, database, service, *, runtime_v2=False):
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -160,7 +160,10 @@ async def seed_database(dsn, database, service):
             db.add_all([ws, entity])
             await db.flush()
             inst = Instance(
-                workspace_id=ws.id, entity_id=entity.id, status="running", proxy_token=secrets.token_urlsafe(32)
+                workspace_id=ws.id,
+                entity_id=entity.id,
+                status="pending" if runtime_v2 else "running",
+                proxy_token=secrets.token_urlsafe(32),
             )
             db.add(inst)
             await db.flush()
@@ -171,7 +174,7 @@ async def seed_database(dsn, database, service):
                 kind="collab_inject",
                 delivery_mode="wake",
                 payload={},
-                status="delivered",
+                status="acked" if runtime_v2 else "delivered",
                 expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
             )
             db.add_all([human, agent, queue])
@@ -438,7 +441,7 @@ async def create_database(registry, state, state_path):
     return db
 
 
-def run(state_path):
+def run(state_path, *, runtime_v2=False, verifier=None):
     from app.core.test_database import TestDatabaseRegistry
 
     run_id = secrets.token_hex(6)
@@ -448,6 +451,7 @@ def run(state_path):
         "namespace": NAMESPACE,
         "resources": [],
         "source_commit": command(["git", "rev-parse", "HEAD"]).strip(),
+        "state_path": str(state_path),
         "backend": prefix + "-backend",
         "upstream": prefix + "-upstream",
     }
@@ -457,7 +461,9 @@ def run(state_path):
         database = asyncio.run(create_database(registry, state, state_path))
         env = {**os.environ, "DATABASE_URL": registry.url(database), "ENV": "test"}
         command([str(ROOT / "eyot-backend/.venv/bin/alembic"), "upgrade", "head"], cwd=ROOT / "eyot-backend", env=env)
-        state["rows"] = asyncio.run(seed_database(registry.url(database), database, state["upstream"]))
+        state["rows"] = asyncio.run(
+            seed_database(registry.url(database), database, state["upstream"], runtime_v2=runtime_v2)
+        )
         save(state, state_path)
     upstream, backend = state["upstream"], state["backend"]
     create_resource(
@@ -465,7 +471,11 @@ def run(state_path):
         upstream,
         state,
         state_path,
-        data={"fixture.mjs": (ROOT / "scripts/fixtures/boundary-upstream.mjs").read_text()},
+        data={
+            "fixture.mjs": (
+                ROOT / "scripts/fixtures" / ("runtime-upstream.mjs" if runtime_v2 else "boundary-upstream.mjs")
+            ).read_text()
+        },
     )
     deployment(
         upstream,
@@ -483,6 +493,7 @@ def run(state_path):
         "ENCRYPTION_KEY": secrets.token_urlsafe(32),
         "ENV": "test",
         "EYOT_K8S_DISABLED": "true",
+        "EYOT_RUNTIME_V2_ENABLED": str(runtime_v2).lower(),
         "PROVIDER_CREDENTIAL_REFS": "{}",
         "FORNIX_ROOT": "/tmp/fornix-qa",
     }
@@ -507,7 +518,7 @@ def run(state_path):
         create_resource("Secret", name, state, state_path, stringData=effective)
         deployment(name, INSTANCE_IMAGE, state, state_path, secret=name)
         kubectl("rollout", "status", f"deployment/{name}", "--timeout=120s")
-    evidence = verify(state)
+    evidence = (verifier or verify)(state)
     state["verified"] = True
     save(state, state_path)
     output = state_path.with_suffix(".evidence.json")

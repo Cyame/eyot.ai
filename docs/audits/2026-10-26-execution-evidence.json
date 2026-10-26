@@ -1,0 +1,110 @@
+{
+  "checks": [
+    "a:authenticated_native_ready",
+    "a:pause_waits_for_provider_and_tools_preserves_readiness",
+    "a:concurrent_inputs_one_execution_one_reply_independent_sse_resume",
+    "a:native_tools_real_files_readback_boulder_report_and_memory",
+    "b:authenticated_native_ready",
+    "b:pause_waits_for_provider_and_tools_preserves_readiness",
+    "b:safe_checkpoint_recovery_waits_for_explicit_resume",
+    "b:concurrent_inputs_one_execution_one_reply_independent_sse_resume",
+    "b:native_tools_real_files_readback_boulder_report_and_memory",
+    "a:fresh_executor_in_sibling_workspace_consumes_shared_entity_memory",
+    "a:unknown_tool_not_replayed",
+    "b:interrupt_stops_owned_tool_before_applied",
+    "max_continuations:real_breaker_interrupt_confirmed_by_native_executor",
+    "token_budget:real_breaker_interrupt_confirmed_by_native_executor",
+    "wall_clock:real_breaker_interrupt_confirmed_by_native_executor",
+    "idle_timeout:real_breaker_interrupt_confirmed_by_native_executor"
+  ],
+  "external_paid_calls": 0,
+  "run_id": "2cbff27332f3",
+  "source_commit": "5abe28c8445e6db985173bea08948b740ed2cbfd",
+  "verification_commit": "5abe28c8445e6db985173bea08948b740ed2cbfd",
+  "provider_requests": [
+    {
+      "label": "a",
+      "number": 1
+    },
+    {
+      "label": "a",
+      "number": 2
+    },
+    {
+      "label": "a",
+      "number": 3
+    },
+    {
+      "label": "a",
+      "number": 4
+    },
+    {
+      "label": "a",
+      "number": 5
+    },
+    {
+      "label": "a",
+      "number": 6
+    },
+    {
+      "label": "b",
+      "number": 1
+    },
+    {
+      "label": "b",
+      "number": 2
+    },
+    {
+      "label": "b",
+      "number": 3
+    },
+    {
+      "label": "b",
+      "number": 4
+    },
+    {
+      "label": "b",
+      "number": 5
+    },
+    {
+      "label": "b",
+      "number": 6
+    },
+    {
+      "label": "a",
+      "number": 7
+    },
+    {
+      "label": "a",
+      "number": 8
+    },
+    {
+      "label": "a",
+      "number": 9
+    },
+    {
+      "label": "b",
+      "number": 7
+    },
+    {
+      "label": "a",
+      "number": 10
+    },
+    {
+      "label": "a",
+      "number": 11
+    },
+    {
+      "label": "a",
+      "number": 12
+    },
+    {
+      "label": "a",
+      "number": 13
+    }
+  ],
+  "runtime_images": {
+    "backend": "sha256:f39a4d5fd188d7577035fe12ce4aca9ffc58dfd62708691f2893b8f78cbeb260",
+    "host": "localhost:5001/eyot-instance-base@sha256:69ba60efa885e6d9a23bafb61734383eb99ae3293a61fb5869ac7c70dc429a48"
+  }
+}
