@@ -35,6 +35,7 @@ from app.schemas.ai_gene import (
     AiGeneOut,
     AiGeneUpdate,
     CapabilityInline,
+    GeneVersionCreate,
     extract_manifest_capabilities,
 )
 
@@ -394,3 +395,36 @@ async def detach_ai_gene_from_base_class(
 
     await bump_entities_for_base_class(db, bc.slug)
     await db.commit()
+
+
+@router.get("/{gene_id}/versions")
+async def list_gene_versions(gene_id: str, db: DB, current_user: CurrentUserDep):
+    from app.core.gene_versions import version_tuple
+    from app.models.gene_version import GeneVersion
+    from app.schemas.ai_gene import GeneVersionOut
+
+    await _get_active_gene(db, gene_id)
+    rows = (await db.scalars(select(GeneVersion).where(
+        GeneVersion.ai_gene_id == gene_id, GeneVersion.deleted_at.is_(None),
+    ))).all()
+    return [GeneVersionOut.model_validate(row) for row in sorted(
+        rows, key=lambda row: version_tuple(row.version), reverse=True,
+    )]
+
+
+@router.post("/{gene_id}/versions", status_code=status.HTTP_201_CREATED)
+async def create_gene_version(
+    gene_id: str, body: GeneVersionCreate, db: DB, current_user: CurrentUserDep,
+):
+    from app.core.gene_versions import publish_version
+    from app.core.scope_guard import ensure_scope_mutable
+    from app.schemas.ai_gene import GeneVersionOut
+
+    gene = await _get_active_gene(db, gene_id)
+    ensure_scope_mutable(gene.scope, resource="ai_gene", row_id=gene_id)
+    await require_permission(db, current_user.user_id, "can_manage_ai_genes",
+                             organization_id=gene.organization_id, namespace_id=gene.namespace_id)
+    row = await publish_version(db, gene, manifest=body.manifest, version=body.version, migrations=body.migrations)
+    await db.commit()
+    await db.refresh(row)
+    return GeneVersionOut.model_validate(row)

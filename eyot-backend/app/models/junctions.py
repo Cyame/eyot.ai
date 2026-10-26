@@ -82,6 +82,10 @@ class EntityAiGene(BaseModel, Base):
     entity_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("entities.id"), nullable=False
     )
+    gene_version_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("gene_versions.id"), nullable=True
+    )
+
     ai_gene_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("ai_genes.id"), nullable=False
     )

@@ -1684,5 +1684,12 @@
       "kubernetes": "Kubernetes cluster unreachable",
       "backend": "Connection to backend lost"
     }
-  }
+  },
+  "errors.gene.version_invalid": "Use vMAJOR.MINOR.PATCH",
+  "errors.gene.capabilities_invalid": "Invalid capability configuration",
+  "errors.gene.capability_conflict": "Conflicting configurations for the same capability",
+  "errors.gene.version_immutable": "Published versions are immutable; publish a new version",
+  "errors.gene.version_not_newer": "The version must be newer than existing versions",
+  "errors.gene.version_not_found": "Gene version not found",
+  "errors.gene.version_corrupt": "Gene version checksum mismatch"
 }

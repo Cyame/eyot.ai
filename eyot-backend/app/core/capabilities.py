@@ -7,6 +7,7 @@ junction tables; API responses still expose aggregated mirror arrays
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, Iterable
 
 from sqlalchemy import select
@@ -40,18 +41,20 @@ def build_capabilities_manifest(entries: Iterable[Any]) -> list[dict[str, Any]]:
     This is the single shared shape for AiGene manifests (v4.9 A2a): the
     combine endpoint and the ai-genes create/update ``capabilities`` field
     both funnel through this constructor so the two paths stay structurally
-    identical — each item is exactly ``{"name", "type", "description"}``.
+    identical, preserving execution configuration and knowledge requirements.
     Entries may be ``CapabilityMarketEntry`` ORM rows or ``CapabilityInline``
     request schemas; both expose ``name`` / ``type`` / ``description``.
     """
-    return [
-        {
-            "name": entry.name,
-            "type": entry.type,
-            "description": entry.description,
-        }
-        for entry in entries
-    ]
+    result = []
+    for entry in entries:
+        item = {"name": entry.name, "type": entry.type, "description": entry.description}
+        for field in ("config_template", "required_knowledge"):
+            value = getattr(entry, field, None)
+            if value is not None:
+                item[field] = deepcopy(value)
+        result.append(item)
+    return result
+
 
 
 def capability_to_dict(cap: CapabilityMarketEntry) -> dict[str, Any]:
@@ -61,14 +64,18 @@ def capability_to_dict(cap: CapabilityMarketEntry) -> dict[str, Any]:
         out["description"] = cap.description
     if cap.config_template:
         out["config_template"] = cap.config_template
+    for field in ("config_template", "required_knowledge"):
+        value = getattr(cap, field, None)
+        if value is not None:
+            out[field] = deepcopy(value)
     return out
 
 
 def _gene_inline_to_dict(item: dict[str, Any]) -> dict[str, Any]:
     """Shape an AiGene manifest inline capability like a market capability.
 
-    Inline entries only carry ``name`` / ``type`` / ``description`` (v4.9
-    A2a shape — no ``config_template``). ``type`` defaults to ``"skill"``
+    Inline entries preserve their packaged execution configuration.
+    ``type`` defaults to ``"skill"``
     to match :func:`mirror_arrays`' fallback.
     """
     out: dict[str, Any] = {
@@ -77,6 +84,9 @@ def _gene_inline_to_dict(item: dict[str, Any]) -> dict[str, Any]:
     }
     if item.get("description"):
         out["description"] = item["description"]
+    for field in ("config_template", "required_knowledge"):
+        if field in item:
+            out[field] = deepcopy(item[field])
     return out
 
 

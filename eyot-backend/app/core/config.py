@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     # ── Runtime environment ──────────────────────────────
     # "dev" exposes /api/v1/error-test and tracebacks in error responses.
     ENV: str = "dev"
+    EYOT_GENE_VERSIONS_ENABLED: bool = False
     EYOT_RUNTIME_V2_ENABLED: bool = False
     EYOT_RUNTIME_DEMO_ENABLED: bool = False
 

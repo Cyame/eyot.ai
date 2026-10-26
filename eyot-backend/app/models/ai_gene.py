@@ -70,6 +70,10 @@ class BaseClassAiGene(BaseModel, Base):
     base_class_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("base_classes.id"), nullable=False
     )
+    gene_version_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("gene_versions.id"), nullable=True
+    )
+
     ai_gene_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("ai_genes.id"), nullable=False
     )

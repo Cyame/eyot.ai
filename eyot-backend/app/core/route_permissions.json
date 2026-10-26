@@ -862,5 +862,13 @@
   "central_hubs.file_mutation": {
     "audience": "tenant",
     "permission": "can_view_workspace"
+  },
+  "ai_genes.list_gene_versions": {
+    "audience": "catalog",
+    "permission": null
+  },
+  "ai_genes.create_gene_version": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
   }
 }

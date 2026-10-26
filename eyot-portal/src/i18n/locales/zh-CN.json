@@ -1685,5 +1685,12 @@
       "kubernetes": "K8s 集群不可达",
       "backend": "与后端连接中断"
     }
-  }
+  },
+  "errors.gene.version_invalid": "版本格式应为 vMAJOR.MINOR.PATCH",
+  "errors.gene.capabilities_invalid": "能力配置无效",
+  "errors.gene.capability_conflict": "同名能力的配置冲突",
+  "errors.gene.version_immutable": "已发布版本不可修改，请发布新版本",
+  "errors.gene.version_not_newer": "新版本号必须大于已有版本",
+  "errors.gene.version_not_found": "基因版本不存在",
+  "errors.gene.version_corrupt": "基因版本内容校验失败"
 }

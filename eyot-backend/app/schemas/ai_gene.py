@@ -33,6 +33,8 @@ class CapabilityInline(BaseModel):
     name: str
     type: str | None = None
     description: str | None = None
+    config_template: dict | None = None
+    required_knowledge: list[str] | None = None
 
 
 class AiGeneCreate(BaseModel):
@@ -84,3 +86,26 @@ class AiGeneOut(BaseModel):
 
 class AiGeneAttachBaseClassRequest(BaseModel):
     base_class_id: str
+
+
+class GeneVersionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: str | None = None
+    manifest: dict
+    migrations: list[dict] = []
+
+
+class GeneVersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    ai_gene_id: str
+    version: str
+    content_hash: str
+    manifest: dict
+    migrations: list[dict]
+    created_at: datetime
+
+    @computed_field
+    @property
+    def display_version(self) -> str:
+        return f"{self.version} + {self.content_hash[:8]}"
