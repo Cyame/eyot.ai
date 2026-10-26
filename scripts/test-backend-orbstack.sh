@@ -7,12 +7,17 @@ if [[ "${1:-}" == "--allow-owned-db-drop" ]]; then
   shift
 fi
 TASK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TEST_NS="eyot-boundary-test-055"
+TEST_NS="${EYOT_TEST_NAMESPACE:-eyot-boundary-test-055}"
+case "$TEST_NS" in
+  eyot-boundary-test-055) TEST_MANIFEST="test-postgresql.yaml" ;;
+  eyot-execution-test-056) TEST_MANIFEST="execution-test-postgresql.yaml" ;;
+  *) printf "%s\n" "Unregistered test namespace" >&2; exit 1 ;;
+esac
 if [[ "$(kubectl config current-context)" != "orbstack" ]]; then
   printf '%s\n' 'Refusing tests outside the orbstack context' >&2
   exit 1
 fi
-kubectl --context=orbstack apply -f "$TASK_ROOT/eyot-artifacts/k8s/test-postgresql.yaml"
+kubectl --context=orbstack apply -f "$TASK_ROOT/eyot-artifacts/k8s/$TEST_MANIFEST"
 kubectl --context=orbstack -n "$TEST_NS" rollout status deployment/postgres --timeout=120s
 TEST_FORWARD_LOG="$(mktemp -t eyot-test-forward)"
 kubectl --context=orbstack -n "$TEST_NS" port-forward svc/postgres :5432 --address=127.0.0.1 >"$TEST_FORWARD_LOG" 2>&1 &

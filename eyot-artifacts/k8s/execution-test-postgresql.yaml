@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: eyot-execution-test-056
+  labels:
+    app.kubernetes.io/part-of: eyot-tests
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: eyot-execution-test-056
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: eyot-test-postgres
+  template:
+    metadata:
+      labels:
+        app: eyot-test-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16.4-alpine
+          env:
+            - name: POSTGRES_USER
+              value: eyot_test_admin
+            - name: POSTGRES_PASSWORD
+              value: isolated-test-only
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, eyot_test_admin, -d, postgres]
+            initialDelaySeconds: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: execution-test-postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: eyot-execution-test-056
+spec:
+  selector:
+    app: eyot-test-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: execution-test-postgres
+  namespace: eyot-execution-test-056
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Gi

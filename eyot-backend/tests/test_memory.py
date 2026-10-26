@@ -105,9 +105,13 @@ class TestMemoryModel:
         idx = indexes["ix_memories_entity_created"]
         assert idx.unique is False
 
-    def test_no_partial_unique_index(self) -> None:
-        """Memory must have NO partial unique index (append-log allows duplicates)."""
-        for idx in Memory.__table__.indexes:
-            assert idx.unique is False, (
-                f"Unexpected unique index: {idx.name} (append-log must allow duplicates)"
-            )
+    def test_only_source_report_entries_are_unique(self) -> None:
+        """Append-log content may repeat; retries of the same report entry may not."""
+        unique = [idx for idx in Memory.__table__.indexes if idx.unique]
+        assert len(unique) == 1
+        assert unique[0].name == "uq_memories_report_entry"
+        assert [col.name for col in unique[0].columns] == [
+            "entity_id", "source_report_id", "source_entry_index",
+        ]
+        condition = str(unique[0].dialect_options["postgresql"]["where"])
+        assert "deleted_at IS NULL" in condition and "source_report_id IS NOT NULL" in condition
