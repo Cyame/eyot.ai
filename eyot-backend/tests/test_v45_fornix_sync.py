@@ -358,3 +358,51 @@ class TestVaultArchivedKeySearch:
         items = resp.json()["items"]
         assert len(items) == 1
         assert items[0]["archived_key"] == "docs-v1-key"
+
+
+async def test_native_file_truth_hash_precondition_and_binary_archive(client, auth_token):
+    from app.services import fornix_sync as fs
+    workspace_id = _setup_workspace(client, auth_token, 'native-truth')
+    headers = _auth(auth_token)
+    base = f'/api/v1/central-hubs/{workspace_id}'
+    created = client.post(base+'/files', headers=headers,
+        json={'workspace_id': workspace_id, 'name': 'actual.md', 'content': 'old'}).json()
+    old_hash = created['content_sha256']
+    fs.sync_write(workspace_id, None, 'actual.md', content='原生实际字节', is_directory=False)
+    actual = client.get(base+'/files/'+created['id'], headers=headers).json()
+    assert actual['content'] == '原生实际字节' and actual['content_sha256'] != old_hash
+    rejected = client.patch(base+'/files/'+created['id'], headers={**headers, 'If-Match': old_hash},
+                             json={'content': 'must not overwrite'})
+    assert rejected.status_code == 409
+    assert fs.sync_read(workspace_id, None, 'actual.md') == '原生实际字节'
+    fs.sync_write(workspace_id, None, 'native.bin', content=b'\x00\xff\x80source', is_directory=False)
+    files = client.get(base+'/files', headers=headers).json()['items']
+    binary = next(file for file in files if file['name'] == 'native.bin')
+    archive = client.post(base+'/files/'+binary['id']+'/archive', headers=headers)
+    assert archive.status_code == 201, archive.text
+    restored = client.post(base+'/vault/entries/'+archive.json()['id']+'/restore', headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert fs.read_bytes(workspace_id,None,'native.bin') == b'\x00\xff\x80source'
+
+
+async def test_api_index_flush_failure_returns_recoverable_mutation(client, auth_token, monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    import app.api.v1.central_hubs as routes
+    workspace_id = _setup_workspace(client, auth_token, 'index-failure')
+    headers = _auth(auth_token)
+    base = f'/api/v1/central-hubs/{workspace_id}'
+    emit = routes.emit
+    async def fail(*args, **kwargs):
+        raise SQLAlchemyError('injected index flush failure')
+    monkeypatch.setattr(routes, 'emit', fail)
+    response = client.post(base+'/files', headers=headers,
+        json={'workspace_id': workspace_id, 'name': 'saved.md', 'content': 'durable bytes'})
+    assert response.status_code == 202, response.text
+    mutation = response.json()['mutation_id']
+    monkeypatch.setattr(routes, 'emit', emit)
+    assert client.post(base+'/files/refresh', headers=headers).status_code == 200
+    state = client.get(base+'/file-mutations/'+mutation, headers=headers).json()
+    assert state['status'] == 'indexed'
+    result = client.get(base+'/files/'+state['file_id'], headers=headers).json()
+    assert result['content'] == 'durable bytes'

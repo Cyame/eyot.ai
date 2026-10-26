@@ -878,7 +878,9 @@
       "env_reserved": "运行时身份与模型环境由平台管理"
     },
     "fornix": {
-      "path_invalid": "文件路径不安全"
+      "path_invalid": "无法完整读取文件，请检查文件路径。",
+      "index_pending": "内容已保存，文件列表正在恢复。请刷新后查看。",
+      "file_changed": "文件已被修改，请刷新后重试。"
     },
     "proxy": {
       "url_invalid": "请使用 HTTP 或 HTTPS 代理 URL",

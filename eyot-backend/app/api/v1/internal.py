@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -10,11 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import DB
-from app.core.errors import ConflictError, EyotError, ForbiddenError, NotFoundError
+from app.core.errors import EyotError, ForbiddenError, NotFoundError
 from app.core.event_types import (
-    FORNIX_FILE_CREATED,
     FORNIX_FILE_WRITTEN,
-    FORNIX_SYNC_FAILED,
     HARNESS_CONTROL_SENT,
     HARNESS_REPORT_RECEIVED,
 )
@@ -25,7 +22,6 @@ from app.core.inject_queue import ack_injects, poll_pending_injects
 from app.core.instance_identity import InstanceIdentity, authenticate_instance
 from app.core.passages import neighbor_membership_ids
 from app.core.redaction import redact
-from app.models.central_hub import CentralHub, FornixFile
 from app.models.entity import Entity
 from app.models.event import Event
 from app.models.inject_queue import InstanceInjectQueue
@@ -244,138 +240,14 @@ async def _loop_status_map(
     return {row.instance_id: row.loop_status for row in rows}
 
 
-async def _hub_write_shared(
-    db: AsyncSession, body: HubWriteRequest, instance: Instance
-) -> dict:
-    """Dual-write a shared/ file: FornixFile row (instance uploader) + mirror."""
-    try:
-        parent_path, name = _split_hub_path(body.path)
-    except ValueError as exc:
-        raise EyotError(
-            "internal.hub.path_invalid",
-            "errors.internal.hub.path_invalid",
-            f"invalid hub path {body.path!r}",
-            status_code=400,
-        ) from exc
+async def _hub_write_shared(db: AsyncSession, body: HubWriteRequest, instance: Instance,
+                            *, allow_update: bool = False, operation_id: str | None = None) -> dict:
+    from app.services.fornix_journal import lock_workspace, refresh
+    from app.services.fornix_operations import write_shared
 
-    if parent_path is not None:
-        parent_dir_path, parent_name = _split_hub_path(parent_path.lstrip("/"))
-        parent = (
-            await db.execute(
-                select(FornixFile).where(
-                    FornixFile.workspace_id == body.workspace_id,
-                    FornixFile.parent_path == parent_dir_path,
-                    FornixFile.name == parent_name,
-                    FornixFile.is_directory.is_(True),
-                    FornixFile.deleted_at.is_(None),
-                )
-            )
-        ).scalar_one_or_none()
-        if parent is None:
-            raise NotFoundError(
-                "central_hub.parent_directory_not_found",
-                "errors.central_hub.parent_directory_not_found",
-                f"Parent directory '{parent_path}' not found in workspace "
-                f"'{body.workspace_id}'",
-            )
-
-    existing = (
-        await db.execute(
-            select(FornixFile).where(
-                FornixFile.workspace_id == body.workspace_id,
-                FornixFile.parent_path == parent_path,
-                FornixFile.name == name,
-                FornixFile.deleted_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if existing is not None:
-        raise ConflictError(
-            "central_hub.fornix.duplicate_path",
-            "errors.central_hub.fornix.duplicate_path",
-            f"A file or directory named '{name}' already exists at "
-            f"'{parent_path or '/'}'",
-        )
-
-    hub = (
-        await db.execute(
-            select(CentralHub).where(
-                CentralHub.workspace_id == body.workspace_id,
-                CentralHub.deleted_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if hub is None:
-        hub = CentralHub(workspace_id=body.workspace_id)
-        db.add(hub)
-        await db.flush()
-
-    file = FornixFile(
-        workspace_id=body.workspace_id,
-        central_hub_id=hub.id,
-        name=name,
-        parent_path=parent_path,
-        storage_key=str(uuid.uuid4()),
-        content_type=None,
-        file_size=len(body.content),
-        content=body.content,
-        is_directory=False,
-        uploader_instance_id=body.instance_id,
-    )
-    db.add(file)
-    await db.flush()
-
-    try:
-        fornix_sync.sync_write(
-            body.workspace_id,
-            parent_path,
-            name,
-            content=body.content,
-            is_directory=False,
-        )
-    except Exception as exc:  # pragma: no cover — disk failure path
-        await db.rollback()
-        if fornix_sync.is_path_error(exc):
-            raise EyotError(
-                "fornix.path_invalid", "errors.fornix.path_invalid", "Unsafe file path", status_code=422
-            ) from exc
-        await emit(
-            FORNIX_SYNC_FAILED,
-            actor_type="system",
-            resource_type="fornix_file",
-            resource_id=file.id,
-            payload={
-                "workspace_id": body.workspace_id,
-                "file_id": file.id,
-                "error": f"{type(exc).__name__}: {exc}",
-            },
-            session=db,
-        )
-        await db.commit()
-        raise EyotError(
-            "central_hub.fornix.sync_failed",
-            "errors.central_hub.fornix.sync_failed",
-            f"Failed to sync FornixFile '{file.id}' to the shared mount",
-            status_code=500,
-        ) from exc
-
-    await emit(
-        FORNIX_FILE_CREATED,
-        actor_type="instance",
-        actor_id=body.instance_id,
-        resource_type="fornix_file",
-        resource_id=file.id,
-        payload={
-            "workspace_id": body.workspace_id,
-            "name": name,
-            "parent_path": parent_path,
-            "is_directory": False,
-            "scope": "shared",
-        },
-        session=db,
-    )
-    await db.commit()
-    return {"file_id": file.id, "path": body.path, "scope": "shared", "mirrored": True}
+    await refresh(db, body.workspace_id, instance_id=instance.id)
+    await lock_workspace(db, body.workspace_id)
+    return await write_shared(db, body, instance, allow_update=allow_update, operation_id=operation_id)
 
 
 async def _hub_write_work(
@@ -550,6 +422,11 @@ async def internal_hub_write(body: HubWriteRequest, db: DB, identity: InternalId
     the pod-local ``work/`` path and audits without mirroring.
     """
     identity.require(instance_id=body.instance_id, workspace_id=body.workspace_id)
+    from app.core.config import settings
+
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        raise EyotError('runtime.execution_required', 'errors.runtime.execution_required',
+                        'Use the execution-bound runtime tools endpoint', status_code=409)
     try:
         split_file_path(body.path)
     except ValueError as exc:
@@ -658,6 +535,11 @@ async def internal_report(body: InternalReportRequest, db: DB, identity: Interna
     (MVP emits the event only).
     """
     identity.require(instance_id=body.instance_id, workspace_id=body.workspace_id)
+    from app.core.config import settings
+
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        raise EyotError('runtime.execution_required', 'errors.runtime.execution_required',
+                        'Use execution-bound report_event', status_code=409)
     event = await emit(
         HARNESS_REPORT_RECEIVED,
         actor_type="instance",

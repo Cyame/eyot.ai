@@ -41,6 +41,7 @@ class FornixFileUpdate(BaseModel):
     """Rename or move a FornixFile (parent_path is the new parent directory)."""
 
     name: str | None = None
+    content: str | None = None
     parent_path: str | None = None
 
     @field_validator("name")
@@ -68,6 +69,7 @@ class FornixFileOut(BaseModel):
     file_size: int | None
     is_directory: bool
     content: str | None
+    content_sha256: str | None = None
     uploader_user_id: str | None
     uploader_instance_id: str | None
     created_at: datetime

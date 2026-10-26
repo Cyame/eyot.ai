@@ -1095,7 +1095,9 @@
       "env_reserved": "Runtime environment is managed by the platform"
     },
     "fornix": {
-      "path_invalid": "File path is unsafe"
+      "path_invalid": "The file tree could not be read completely. Check the file path.",
+      "index_pending": "Content saved; the file list is recovering. Refresh to check the result.",
+      "file_changed": "The file has changed. Refresh before retrying."
     },
     "proxy": {
       "url_invalid": "Use an HTTP or HTTPS proxy URL",

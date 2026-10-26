@@ -1,4 +1,4 @@
-import { api } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
 
 /**
  * v4.5 Fornix hub — CentralHub virtual filesystem CRUD + Vault archive.
@@ -18,6 +18,7 @@ export type FornixFile = {
   readonly file_size: number | null;
   readonly is_directory: boolean;
   readonly content: string | null;
+  readonly content_sha256?: string | null;
   readonly uploader_user_id: string | null;
   readonly uploader_instance_id: string | null;
   readonly created_at: string;
@@ -51,11 +52,25 @@ export type FornixFileCreatePayload = {
 
 export type FornixFileUpdatePayload = {
   readonly name?: string | null;
+  readonly content?: string | null;
   readonly parent_path?: string | null;
 };
 
 function hubBase(workspaceId: string): string {
   return `/central-hubs/${encodeURIComponent(workspaceId)}`;
+}
+
+async function mutationResult<T>(result: Promise<T>): Promise<T> {
+  const value = await result;
+  if (value && typeof value === 'object' && 'status' in value && value.status === 'pending_index') {
+    throw new ApiError(202, {
+      error_code: 'fornix.index_pending',
+      message_key: 'errors.fornix.index_pending',
+      message: 'Content saved; the file list is recovering. Refresh to check the result.',
+      details: value,
+    });
+  }
+  return value;
 }
 
 export function listFornixFiles(
@@ -83,33 +98,43 @@ export function createFornixFile(
   workspaceId: string,
   payload: FornixFileCreatePayload,
 ): Promise<FornixFile> {
-  return api<FornixFile>(`${hubBase(workspaceId)}/files`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return mutationResult(
+    api<FornixFile>(`${hubBase(workspaceId)}/files`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export function patchFornixFile(
   workspaceId: string,
   fileId: string,
   payload: FornixFileUpdatePayload,
+  expectedSha256?: string,
 ): Promise<FornixFile> {
-  return api<FornixFile>(`${hubBase(workspaceId)}/files/${encodeURIComponent(fileId)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(payload),
-  });
+  return mutationResult(
+    api<FornixFile>(`${hubBase(workspaceId)}/files/${encodeURIComponent(fileId)}`, {
+      method: 'PATCH',
+      headers: expectedSha256 ? { 'If-Match': expectedSha256 } : undefined,
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export function deleteFornixFile(workspaceId: string, fileId: string): Promise<void> {
-  return api<void>(`${hubBase(workspaceId)}/files/${encodeURIComponent(fileId)}`, {
-    method: 'DELETE',
-  });
+  return mutationResult(
+    api<void>(`${hubBase(workspaceId)}/files/${encodeURIComponent(fileId)}`, {
+      method: 'DELETE',
+    }),
+  );
 }
 
 export function archiveFornixFile(workspaceId: string, fileId: string): Promise<VaultEntry> {
-  return api<VaultEntry>(`${hubBase(workspaceId)}/files/${encodeURIComponent(fileId)}/archive`, {
-    method: 'POST',
-  });
+  return mutationResult(
+    api<VaultEntry>(`${hubBase(workspaceId)}/files/${encodeURIComponent(fileId)}/archive`, {
+      method: 'POST',
+    }),
+  );
 }
 
 export function listVaultEntries(
@@ -134,8 +159,16 @@ export function listVaultEntries(
 }
 
 export function restoreVaultEntry(workspaceId: string, entryId: string): Promise<FornixFile> {
-  return api<FornixFile>(
-    `${hubBase(workspaceId)}/vault/entries/${encodeURIComponent(entryId)}/restore`,
-    { method: 'POST' },
+  return mutationResult(
+    api<FornixFile>(
+      `${hubBase(workspaceId)}/vault/entries/${encodeURIComponent(entryId)}/restore`,
+      { method: 'POST' },
+    ),
   );
+}
+
+export function refreshFornixFiles(
+  workspaceId: string,
+): Promise<{ status: string; recovered_mutations: number }> {
+  return api<{ status: string; recovered_mutations: number }>(`${hubBase(workspaceId)}/files/refresh`, { method: 'POST' });
 }

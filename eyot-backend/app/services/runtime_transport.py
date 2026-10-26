@@ -72,6 +72,16 @@ async def receive_runtime(instance_id: str, message: TunnelMessage, epoch: int) 
             else:
                 raise conflict("operation_unsupported", "Frame is unsupported by contract version 2")
             await db.commit()
+            if result.get("terminal"):
+                from app.models.instance import Instance
+                from app.services.fornix_journal import refresh
+
+                try:
+                    instance = await db.get(Instance, instance_id)
+                    await refresh(db, instance.workspace_id, instance_id=instance_id)
+                except Exception:
+                    await db.rollback()
+                    logger.exception("Task-end file indexing will be reconciled instance_id=%s", instance_id)
             return {"ok": True, **result}
     except EyotError as exc:
         return {"ok": False, "event_id": message.payload.get("event_id", message.id),

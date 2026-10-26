@@ -23,15 +23,17 @@ Endpoints (15d+ canonical path /central-hubs/...):
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Header, Query, status
 from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
 from app.core.brainstem_runner import compute_next_run_at
-from app.core.errors import ConflictError, InternalError, NotFoundError, ValidationError
+from app.core.errors import ConflictError, EyotError, InternalError, NotFoundError, ValidationError
 from app.core.event_types import (
     FORNIX_FILE_ARCHIVED,
     FORNIX_FILE_CREATED,
@@ -74,12 +76,42 @@ from app.schemas.fornix_file import (
     FornixFileUpdate,
 )
 from app.schemas.vault import VaultEntryOut, VaultOut
-from app.services import fornix_sync
+from app.services import fornix_journal, fornix_sync
 from app.services.instance_restart import restart_instance_runtime
 
 # 15d+ canonical path — no back-compat alias
 router = APIRouter(prefix="/central-hubs", tags=["CentralHub"])
 add_error_responses(router)
+
+
+async def _refresh_files(db, workspace_id, user_id, *, lock=False):
+    try:
+        result = await fornix_journal.refresh(db, workspace_id, user_id=user_id)
+        if lock:
+            await fornix_journal.lock_workspace(db, workspace_id)
+        return result
+    except Exception as exc:
+        await db.rollback()
+        if fornix_sync.is_path_error(exc):
+            raise ValidationError("fornix.path_invalid", "errors.fornix.path_invalid",
+                                  "Incomplete or unsafe scan") from exc
+        raise
+
+
+def _actual_content(file, expected=None):
+    if file.is_directory:
+        return
+    content = fornix_sync.read_bytes(file.workspace_id, file.parent_path, file.name)
+    digest = hashlib.sha256(content).hexdigest()
+    if expected and expected.strip('"') != digest:
+        raise ConflictError("fornix.file_changed", "errors.fornix.file_changed", "File changed since it was read")
+    file.content_sha256 = digest
+    file.file_size = len(content)
+    try:
+        file.content = content.decode() if len(content) <= 1048576 else None
+    except UnicodeDecodeError:
+        file.content = None
+    return content
 
 
 def _own_path(file: FornixFile) -> str:
@@ -171,6 +203,8 @@ async def _raise_sync_failed(
     mount must fail the whole operation loudly.
     """
     await db.rollback()
+    if isinstance(exc, EyotError):
+        raise exc
     if fornix_sync.is_path_error(exc):
         raise ValidationError("fornix.path_invalid", "errors.fornix.path_invalid", "Unsafe file path") from exc
     await emit(
@@ -270,6 +304,7 @@ async def list_files(
         "can_view_workspace",
         x_organization_id=x_organization_id,
     )
+    await _refresh_files(db, workspace_id, current_user.user_id, lock=False)
     stmt = (
         select(FornixFile)
         .where(
@@ -280,7 +315,10 @@ async def list_files(
     )
     if parent_path is not None:
         stmt = stmt.where(FornixFile.parent_path == parent_path)
-    return await paginate_offset(db, stmt, offset, limit)
+    page = await paginate_offset(db, stmt, offset, limit)
+    for file in page.items:
+        _actual_content(file)
+    return page
 
 
 @router.get("/{workspace_id}/files/{file_id}", response_model=FornixFileOut)
@@ -298,6 +336,7 @@ async def get_file(
         "can_view_workspace",
         x_organization_id=x_organization_id,
     )
+    await _refresh_files(db, workspace_id, current_user.user_id, lock=False)
     result = await db.execute(
         select(FornixFile).where(
             FornixFile.id == file_id,
@@ -313,6 +352,8 @@ async def get_file(
             f"FornixFile '{file_id}' not found",
             details={"file_id": file_id, "workspace_id": workspace_id},
         )
+    _actual_content(file)
+
     return file
 
 
@@ -326,6 +367,7 @@ async def get_file(
     response_model=FornixFileOut,
     status_code=status.HTTP_201_CREATED,
 )
+@fornix_journal.guard
 async def create_file(
     workspace_id: str,
     body: FornixFileCreate,
@@ -340,6 +382,7 @@ async def create_file(
         "can_edit_workspace",
         x_organization_id=x_organization_id,
     )
+    await _refresh_files(db, workspace_id, current_user.user_id, lock=True)
     await _validate_parent_directory(db, workspace_id, body.parent_path)
 
     if body.is_directory and (body.content_type is not None or body.file_size is not None):
@@ -397,13 +440,9 @@ async def create_file(
     await db.flush()
 
     try:
-        fornix_sync.sync_write(
-            workspace_id,
-            body.parent_path,
-            body.name,
-            content=body.content,
-            is_directory=body.is_directory,
-        )
+        record = fornix_journal.begin(workspace_id, 'write', file=file, db=db,
+            destination=[body.parent_path, body.name], content=body.content)
+        fornix_journal.apply(record)
     except Exception as exc:
         await _raise_sync_failed(db, workspace_id, file.id, exc)
 
@@ -422,12 +461,16 @@ async def create_file(
         session=db,
     )
 
-    await db.commit()
+    pending = await fornix_journal.commit_mutation(db, record)
+    if pending is not None:
+        return pending
     await db.refresh(file)
+    _actual_content(file)
     return file
 
 
 @router.patch("/{workspace_id}/files/{file_id}", response_model=FornixFileOut)
+@fornix_journal.guard
 async def update_file(
     workspace_id: str,
     file_id: str,
@@ -435,6 +478,7 @@ async def update_file(
     db: DB,
     current_user: CurrentUserDep,
     x_organization_id: XOrgIdHeader = None,
+    if_match: str | None = Header(default=None),
 ) -> FornixFile:
     await require_workspace_permission(
         db,
@@ -443,6 +487,7 @@ async def update_file(
         "can_edit_workspace",
         x_organization_id=x_organization_id,
     )
+    await _refresh_files(db, workspace_id, current_user.user_id, lock=True)
 
     result = await db.execute(
         select(FornixFile).where(
@@ -460,27 +505,40 @@ async def update_file(
             details={"file_id": file_id, "workspace_id": workspace_id},
         )
 
+    _actual_content(file, if_match)
+
     old_parent_path = file.parent_path
     old_name = file.name
 
     if body.parent_path is not None and body.parent_path != file.parent_path:
         await _validate_parent_directory(db, workspace_id, body.parent_path)
 
+    changed_path = ((body.parent_path is not None and body.parent_path != file.parent_path)
+                    or (body.name is not None and body.name != file.name))
+    if changed_path and 'content' in body.model_fields_set:
+        raise ConflictError('fornix.mixed_mutation', 'errors.fornix.mixed_mutation',
+                            'Move and content edits require separate operations')
+    if file.is_directory and 'content' in body.model_fields_set:
+        raise ConflictError('fornix.directory_content', 'errors.fornix.directory_content',
+                            'Directories cannot have content')
+    record = None
     patch_data = body.model_dump(exclude_unset=True)
     for field, value in patch_data.items():
         setattr(file, field, value)
 
     if file.parent_path != old_parent_path or file.name != old_name:
         try:
-            fornix_sync.sync_move(
-                workspace_id,
-                old_parent_path,
-                old_name,
-                file.parent_path,
-                file.name,
-            )
+            record = fornix_journal.begin(workspace_id, 'move', file=file, db=db,
+                source=[old_parent_path, old_name], destination=[file.parent_path, file.name])
+            fornix_journal.apply(record)
+            await fornix_journal.move_descendants(db, record)
         except Exception as exc:
             await _raise_sync_failed(db, workspace_id, file.id, exc)
+
+    elif 'content' in body.model_fields_set:
+        record = fornix_journal.begin(workspace_id, 'write', file=file, db=db,
+            destination=[file.parent_path, file.name], content=file.content)
+        fornix_journal.apply(record)
 
     await emit(
         FORNIX_FILE_UPDATED,
@@ -492,18 +550,26 @@ async def update_file(
         session=db,
     )
 
-    await db.commit()
+    if record:
+        pending = await fornix_journal.commit_mutation(db, record)
+        if pending is not None:
+            return pending
+    else:
+        await db.commit()
     await db.refresh(file)
+    _actual_content(file)
     return file
 
 
 @router.delete("/{workspace_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+@fornix_journal.guard
 async def delete_file(
     workspace_id: str,
     file_id: str,
     db: DB,
     current_user: CurrentUserDep,
     x_organization_id: XOrgIdHeader = None,
+    if_match: str | None = Header(default=None),
 ) -> None:
     await require_workspace_permission(
         db,
@@ -512,6 +578,7 @@ async def delete_file(
         "can_edit_workspace",
         x_organization_id=x_organization_id,
     )
+    await _refresh_files(db, workspace_id, current_user.user_id, lock=True)
 
     result = await db.execute(
         select(FornixFile).where(
@@ -528,6 +595,8 @@ async def delete_file(
             f"FornixFile '{file_id}' not found",
             details={"file_id": file_id, "workspace_id": workspace_id},
         )
+
+    _actual_content(file, if_match)
 
     if file.is_directory:
         if file.parent_path:
@@ -552,11 +621,15 @@ async def delete_file(
     file.soft_delete()
 
     try:
-        fornix_sync.sync_remove(workspace_id, file.parent_path, file.name)
+        record = fornix_journal.begin(workspace_id, 'remove', file=file, db=db,
+            source=[file.parent_path, file.name])
+        fornix_journal.apply(record)
     except Exception as exc:
         await _raise_sync_failed(db, workspace_id, file.id, exc)
 
-    await db.commit()
+    pending = await fornix_journal.commit_mutation(db, record)
+    if pending is not None:
+        return pending
 
 
 # ---------------------------------------------------------------------------
@@ -623,12 +696,14 @@ async def list_vault_entries(
     response_model=VaultEntryOut,
     status_code=status.HTTP_201_CREATED,
 )
+@fornix_journal.guard
 async def archive_file_to_vault(
     workspace_id: str,
     file_id: str,
     db: DB,
     current_user: CurrentUserDep,
     x_organization_id: XOrgIdHeader = None,
+    if_match: str | None = Header(default=None),
 ) -> VaultEntry:
     await require_workspace_permission(
         db,
@@ -637,6 +712,7 @@ async def archive_file_to_vault(
         "can_edit_workspace",
         x_organization_id=x_organization_id,
     )
+    await _refresh_files(db, workspace_id, current_user.user_id, lock=True)
 
     result = await db.execute(
         select(FornixFile)
@@ -655,6 +731,8 @@ async def archive_file_to_vault(
             f"FornixFile '{file_id}' not found",
             details={"file_id": file_id, "workspace_id": workspace_id},
         )
+    actual_bytes = _actual_content(file, if_match)
+
     if file.is_directory:
         raise ConflictError(
             "central_hub.fornix.cannot_archive_directory",
@@ -686,14 +764,19 @@ async def archive_file_to_vault(
             "parent_path": file.parent_path,
             "is_directory": file.is_directory,
             "content": file.content,
+            "content_bytes": base64.b64encode(actual_bytes).decode() if file.content is None else None,
         },
     )
     db.add(entry)
 
     file.soft_delete()
+    await db.flush()
+    await db.refresh(entry)
 
     try:
-        fornix_sync.sync_remove(workspace_id, file.parent_path, file.name)
+        record = fornix_journal.begin(workspace_id, 'remove', file=file, vault=entry, db=db,
+            source=[file.parent_path, file.name])
+        fornix_journal.apply(record)
     except Exception as exc:
         await _raise_sync_failed(db, workspace_id, file.id, exc)
 
@@ -711,7 +794,9 @@ async def archive_file_to_vault(
         session=db,
     )
 
-    await db.commit()
+    pending = await fornix_journal.commit_mutation(db, record)
+    if pending is not None:
+        return pending
     await db.refresh(entry)
     return entry
 
@@ -720,6 +805,7 @@ async def archive_file_to_vault(
     "/{workspace_id}/vault/entries/{entry_id}/restore",
     response_model=FornixFileOut,
 )
+@fornix_journal.guard
 async def restore_vault_entry(
     workspace_id: str,
     entry_id: str,
@@ -734,6 +820,7 @@ async def restore_vault_entry(
         "can_edit_workspace",
         x_organization_id=x_organization_id,
     )
+    await _refresh_files(db, workspace_id, current_user.user_id, lock=True)
     vault = await _get_or_create_vault(db, workspace_id)
     result = await db.execute(
         select(VaultEntry).where(
@@ -830,18 +917,16 @@ async def restore_vault_entry(
             source_file.content = restored_content
         source_file.deleted_at = None
 
+    entry.soft_delete()
+    await db.flush()
     try:
-        fornix_sync.sync_write(
-            workspace_id,
-            source_file.parent_path,
-            source_file.name,
-            content=source_file.content,
-            is_directory=source_file.is_directory,
-        )
+        restored_bytes = (base64.b64decode(archived_value['content_bytes'])
+                          if archived_value.get('content_bytes') else source_file.content)
+        record = fornix_journal.begin(workspace_id, 'write', file=source_file, vault=entry, db=db,
+            destination=[source_file.parent_path, source_file.name], content=restored_bytes)
+        fornix_journal.apply(record)
     except Exception as exc:
         await _raise_sync_failed(db, workspace_id, source_file.id, exc)
-
-    entry.soft_delete()
 
     await emit(
         FORNIX_FILE_RESTORED,
@@ -857,8 +942,11 @@ async def restore_vault_entry(
         session=db,
     )
 
-    await db.commit()
+    pending = await fornix_journal.commit_mutation(db, record)
+    if pending is not None:
+        return pending
     await db.refresh(source_file)
+    _actual_content(source_file)
     return source_file
 
 
@@ -1286,3 +1374,29 @@ def _cerebellum_out(
         created_at=entity.created_at,
         updated_at=entity.updated_at,
     )
+
+
+@router.post('/{workspace_id}/files/refresh')
+async def refresh_files(workspace_id: str, db: DB, current_user: CurrentUserDep,
+                        x_organization_id: XOrgIdHeader = None):
+    await require_workspace_permission(db, current_user.user_id, workspace_id, 'can_edit_workspace',
+                                       x_organization_id=x_organization_id)
+    return await _refresh_files(db, workspace_id, current_user.user_id)
+
+
+@router.get('/{workspace_id}/file-mutations/{mutation_id}')
+async def file_mutation(workspace_id: str, mutation_id: str, db: DB, current_user: CurrentUserDep,
+                         x_organization_id: XOrgIdHeader = None):
+    await require_workspace_permission(db, current_user.user_id, workspace_id, 'can_view_workspace',
+                                       x_organization_id=x_organization_id)
+    try:
+        uuid.UUID(mutation_id)
+    except ValueError as exc:
+        raise ValidationError('fornix.mutation_invalid', 'errors.fornix.mutation_invalid',
+                              'Invalid mutation ID') from exc
+    found = fornix_journal.records(workspace_id, mutation_id)
+    if not found:
+        raise NotFoundError('fornix.mutation_missing', 'errors.fornix.mutation_missing', 'Mutation not found')
+    record = found[0]
+    return {'mutation_id': record['id'], 'status': record['status'], 'error_code': record['error'],
+            'file_id': record['file']['id']}

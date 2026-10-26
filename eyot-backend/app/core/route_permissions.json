@@ -854,5 +854,13 @@
   "harness.get_control_request": {
     "audience": "tenant",
     "permission": "can_edit_workspace"
+  },
+  "central_hubs.refresh_files": {
+    "audience": "tenant",
+    "permission": "can_edit_workspace"
+  },
+  "central_hubs.file_mutation": {
+    "audience": "tenant",
+    "permission": "can_view_workspace"
   }
 }

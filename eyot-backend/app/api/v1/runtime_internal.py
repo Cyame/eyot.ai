@@ -62,11 +62,15 @@ async def runtime_context(db: DB, identity: InternalIdentity):
 
 @router.post("/tools")
 async def runtime_tool(body: RuntimeToolRequest, db: DB, identity: InternalIdentity):
-    from app.api.v1.internal import internal_hub_read, internal_hub_write, internal_topology
+    from app.api.v1.internal import internal_hub_read, internal_topology
     from app.models.execution import InstanceExecution
     from app.schemas.internal import HubReadRequest, HubWriteRequest
     from app.services.runtime_reports import append_experience, save_report
 
+    if body.name == 'hub_write':
+        from app.services.fornix_journal import refresh
+
+        await refresh(db, identity.workspace_id, instance_id=identity.instance_id)
     state = await lock_state(db, identity.instance_id)
     require_owner(state, body.owner_epoch)
     run = await db.get(InstanceExecution, str(body.execution_id))
@@ -97,8 +101,12 @@ async def runtime_tool(body: RuntimeToolRequest, db: DB, identity: InternalIdent
     if body.name == "hub_read":
         return await internal_hub_read(HubReadRequest(workspace_id=identity.workspace_id, **args), db, identity)
     if body.name == "hub_write":
-        return await internal_hub_write(HubWriteRequest(workspace_id=identity.workspace_id,
-                                                       instance_id=identity.instance_id, **args), db, identity)
+        from app.services.fornix_operations import write_shared
+
+        request = HubWriteRequest(workspace_id=identity.workspace_id, instance_id=identity.instance_id, **args)
+        if request.scope != 'shared':
+            raise conflict('operation_unsupported', 'Private work files belong to the executor filesystem')
+        return await write_shared(db, request, instance, allow_update=True, operation_id=str(body.operation_id))
     if body.name == "topology_status":
         return await internal_topology(db=db, identity=identity, instance_id=identity.instance_id)
     raise conflict("operation_unsupported", "Tool is unsupported")

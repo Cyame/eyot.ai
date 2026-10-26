@@ -144,7 +144,15 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.opt(exception=True).warning("Brainstem runner start failed")
 
+    from app.services.fornix_reconciler import run_reconciler
+
+    file_reconciler = asyncio.create_task(run_reconciler())
     yield
+    file_reconciler.cancel()
+    try:
+        await file_reconciler
+    except asyncio.CancelledError:
+        pass
 
     if brainstem_task is not None:
         brainstem_task.cancel()

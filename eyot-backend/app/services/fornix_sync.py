@@ -7,11 +7,13 @@ also prevents a final-component swap from truncating an outside inode.
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import stat
 from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_hex
+from uuid import uuid4
 
 from app.core.config import settings
 from app.core.fornix_paths import normalize_parent, validate_component
@@ -75,10 +77,14 @@ def _entry_stat(directory: int, name: str):
 
 
 def sync_read(workspace_id: str, parent_path: str | None, name: str) -> str:
+    return read_bytes(workspace_id, parent_path, name).decode("utf-8")
+
+
+def read_bytes(workspace_id: str, parent_path: str | None, name: str) -> bytes:
     validate_component(name)
     with _parent_fd(workspace_id, parent_path, create=False) as parent:
         descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
-        with os.fdopen(descriptor, "r", encoding="utf-8") as file:
+        with os.fdopen(descriptor, "rb") as file:
             metadata = os.fstat(file.fileno())
             if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
                 raise ValueError("Only a regular, single-link file may be read")
@@ -86,7 +92,7 @@ def sync_read(workspace_id: str, parent_path: str | None, name: str) -> str:
 
 
 def sync_write(workspace_id: str, parent_path: str | None, name: str, *,
-               content: str | None, is_directory: bool) -> None:
+               content: str | bytes | None, is_directory: bool) -> None:
     validate_component(name)
     with _parent_fd(workspace_id, parent_path, create=True) as parent:
         try:
@@ -104,9 +110,12 @@ def sync_write(workspace_id: str, parent_path: str | None, name: str, *,
         try:
             descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
                                  mode=0o600, dir_fd=parent)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-                file.write(content or "")
+            with os.fdopen(descriptor, "wb") as file:
+                file.write(content.encode() if isinstance(content, str) else content or b"")
+                file.flush()
+                os.fsync(file.fileno())
             os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+            os.fsync(parent)
         finally:
             try:
                 os.unlink(temporary, dir_fd=parent)
@@ -126,26 +135,98 @@ def sync_move(workspace_id: str, src_parent_path: str | None, src_name: str,
             except FileNotFoundError:
                 pass
             os.rename(src_name, dst_name, src_dir_fd=source, dst_dir_fd=destination)
+            os.fsync(source)
+            os.fsync(destination)
 
 
-def _remove_entry(parent: int, name: str) -> None:
-    metadata = _entry_stat(parent, name)
-    if stat.S_ISDIR(metadata.st_mode):
-        descriptor = os.open(name, _DIR_FLAGS, dir_fd=parent)
-        try:
-            for child in os.listdir(descriptor):
-                _remove_entry(descriptor, child)
-        finally:
-            os.close(descriptor)
-        os.rmdir(name, dir_fd=parent)
-    else:
-        os.unlink(name, dir_fd=parent)
-
-
-def sync_remove(workspace_id: str, parent_path: str | None, name: str) -> None:
+def sync_remove(workspace_id: str, parent_path: str | None, name: str, *, trash_key: str | None = None) -> None:
     validate_component(name)
+    trash_key = trash_key or str(uuid4())
+    validate_component(trash_key)
     try:
         with _parent_fd(workspace_id, parent_path, create=False) as parent:
-            _remove_entry(parent, name)
+            _validate_tree(parent, name)
+            with state_fd(workspace_id, "trash") as trash:
+                os.rename(name, trash_key, src_dir_fd=parent, dst_dir_fd=trash)
+                os.fsync(trash)
+                os.fsync(parent)
     except FileNotFoundError:
         return
+
+
+def _validate_tree(parent: int, name: str) -> None:
+    metadata = _entry_stat(parent, name)
+    if stat.S_ISDIR(metadata.st_mode):
+        fd = os.open(name, _DIR_FLAGS, dir_fd=parent)
+        try:
+            for child in os.listdir(fd):
+                _validate_tree(fd, child)
+        finally:
+            os.close(fd)
+    elif metadata.st_nlink != 1:
+        raise ValueError("Only single-link files are supported")
+
+
+@contextmanager
+def state_fd(workspace_id: str, region: str):
+    """Platform metadata is a sibling of shared/, outside the agent mount."""
+    validate_component(region)
+    with _parent_fd(workspace_id, None, create=True) as shared:
+        workspace = os.open("..", _DIR_FLAGS, dir_fd=shared)
+        descriptors = [workspace]
+        try:
+            for name in (".eyot-state", region):
+                try:
+                    os.mkdir(name, mode=0o700, dir_fd=descriptors[-1])
+                except FileExistsError:
+                    pass
+                descriptors.append(os.open(name, _DIR_FLAGS, dir_fd=descriptors[-1]))
+            yield descriptors[-1]
+        finally:
+            for fd in reversed(descriptors):
+                os.close(fd)
+
+
+def scan(workspace_id: str) -> list[dict]:
+    """A failed/unstable scan raises; callers must never delete an index on it."""
+    found = []
+    def walk(directory, parent):
+        for name in sorted(os.listdir(directory)):
+            if name.startswith(".eyot-write-"):
+                continue
+            validate_component(name)
+            metadata = _entry_stat(directory, name)
+            if len(found) >= 10000:
+                raise ValueError("File scan limit exceeded")
+            if stat.S_ISDIR(metadata.st_mode):
+                found.append({"parent_path": parent, "name": name, "is_directory": True,
+                              "file_size": None, "content": None, "sha256": None})
+                child = os.open(name, _DIR_FLAGS, dir_fd=directory)
+                try:
+                    walk(child, f"{parent or ''}/{name}")
+                finally:
+                    os.close(child)
+            else:
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                with os.fdopen(fd, "rb") as file:
+                    before = os.fstat(file.fileno())
+                    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                        raise ValueError("Only regular single-link files can be indexed")
+                    digest, content = hashlib.sha256(), bytearray()
+                    while block := file.read(65536):
+                        digest.update(block)
+                        if len(content) <= 1048576:
+                            content.extend(block)
+                    after = os.fstat(file.fileno())
+                    if (before.st_ino, before.st_mtime_ns, before.st_size) != (
+                            after.st_ino, after.st_mtime_ns, after.st_size):
+                        raise ValueError("File changed during scan")
+                try:
+                    text = content.decode() if before.st_size <= 1048576 else None
+                except UnicodeDecodeError:
+                    text = None
+                found.append({"parent_path": parent, "name": name, "is_directory": False,
+                              "file_size": before.st_size, "content": text, "sha256": digest.hexdigest()})
+    with _parent_fd(workspace_id, None, create=False) as root:
+        walk(root, None)
+    return found
