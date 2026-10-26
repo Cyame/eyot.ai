@@ -68,6 +68,10 @@ async def pending_controls(db: AsyncSession, instance_id: str, owner_epoch: int)
     now = utcnow()
     outgoing = []
     for row in rows:
+        if row.status == "requested" and row.action not in (state.runtime_support or {}).get("operations", []):
+            row.status = "failed"
+            row.error_code = "runtime.operation_unsupported"
+            continue
         if row.expires_at <= now:
             if row.status == "requested":
                 row.status = "failed"

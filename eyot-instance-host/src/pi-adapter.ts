@@ -262,7 +262,7 @@ export class PiAdapter implements ExecutorAdapter {
       await this.pi!.request({ type: 'switch_session', sessionPath: restored });
       this.boulder = control.boulder as Record<string, unknown>;
       this.active = { id: String(control.execution_id), root: String(control.root_turn_id || ''), busy: true,
-                      tokens: 0, messageText: '', phase: 'safe' };
+                      tokens: Number(control.total_tokens || 0), messageText: '', phase: 'safe' };
       this.memory = await this.services.context();
       await this.services.fact({ kind: 'execution.started', execution_id: this.active.id, data: { restored: true } });
       const additions = control.inputs || [];

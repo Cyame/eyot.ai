@@ -20,7 +20,7 @@ from app.services.runtime_reports import append_experience, save_report
 
 async def fixture(session, instance_factory):
     inst = await instance_factory()
-    state = await claim_owner(session, inst.id, str(uuid4()), ['pause', 'resume', 'interrupt'])
+    state = await claim_owner(session, inst.id, str(uuid4()), ['pause', 'resume', 'interrupt', 'restore'])
     state.runtime_ready = True
     await session.flush()
     run = await create_execution(session, inst.id, root_turn_id=str(uuid4()))
@@ -177,3 +177,28 @@ async def test_recovery_requires_safe_checkpoint_and_no_unknown_tool_phase(sessi
     assert await recovery_message(session, run, state) is None
     assert run.status == 'failed' and run.error_code == 'runtime.recovery_unsafe'
     assert len(list(await session.scalars(select(RuntimeCheckpoint)))) == 1
+
+
+@pytest.mark.asyncio
+async def test_unsupported_control_fails_without_claiming_application(session, instance_factory):
+    inst, state, run = await fixture(session, instance_factory)
+    row = await request_control(session, inst.id, "snapshot")
+    assert await pending_controls(session, inst.id, state.owner_epoch) == []
+    assert row.status == "failed" and not row.confirmed
+    assert row.error_code == "runtime.operation_unsupported"
+    assert state.loop_status == "running"
+
+
+@pytest.mark.asyncio
+async def test_recovery_preserves_usage_and_requires_declared_support(session, instance_factory):
+    inst, state, run = await fixture(session, instance_factory)
+    await fact(session, inst, state, run, "usage", {"total_tokens": 123, "kind": "actual"})
+    await fact(session, inst, state, run, "checkpoint", {"boulder": {"todos": []}, "phase": "safe",
+        "restore_ref": {"opaque": "adapter-private"}, "checksum": "a" * 64})
+    run.status = "recovering"
+    await session.flush()
+    assert (await recovery_message(session, run, state))["total_tokens"] == 123
+    state.runtime_support = {"operations": ["interrupt"]}
+    await session.flush()
+    assert await recovery_message(session, run, state) is None
+    assert run.status == "failed" and run.error_code == "runtime.operation_unsupported"

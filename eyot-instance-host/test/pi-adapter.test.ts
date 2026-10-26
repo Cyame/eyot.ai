@@ -116,9 +116,10 @@ test('real pi observes inputs, pauses after tools, resumes and reports in one ex
     await session.authenticate({ contract_version: 2, owner_epoch: 2, lease_expires_at: new Date(Date.now()+30000).toISOString() });
     const previousSettled = facts.filter(m => m.payload.kind === 'execution.settled').length;
     await session.handle(makeMessage('control', { action: 'restore', owner_epoch: 2, execution_id,
-      checkpoint_id: crypto.randomUUID(), ...checkpoint }));
+      checkpoint_id: crypto.randomUUID(), ...checkpoint, total_tokens: 100 }));
     await until(() => facts.filter(m => m.payload.kind === 'execution.settled').length > previousSettled, 'native checkpoint did not continue');
     assert.equal(tools.filter(name => name === 'hub_write').length, 1, 'restoring repeated a completed effect');
+    assert.ok(Number((facts.filter(m => m.payload.kind === 'usage').at(-1)!.payload.data as any).total_tokens) > 100);
     assert.ok(JSON.stringify(bodies.at(-1)).includes('wrote result.md'));
     await session.handle(makeMessage('chat.request', { ...input(crypto.randomUUID(), 3).payload,
       execution_id: crypto.randomUUID(), owner_epoch: 2 }));

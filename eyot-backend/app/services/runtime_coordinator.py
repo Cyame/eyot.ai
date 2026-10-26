@@ -40,6 +40,11 @@ def breaker_reason(run: InstanceExecution, state: InstanceLoopState) -> str | No
 async def recovery_message(db, run, state) -> dict | None:
     if run.status != "recovering" or state.loop_status == "paused" or state.breaker_reason:
         return None
+    if "restore" not in (state.runtime_support or {}).get("operations", []):
+        await finalize_execution(db, run, source_event_id=str(uuid4()), outcome="failed",
+                                 error_code="runtime.operation_unsupported")
+        state.loop_status = "failed"
+        return None
     cp = await db.scalar(select(RuntimeCheckpoint).where(
         RuntimeCheckpoint.execution_id == run.id, RuntimeCheckpoint.is_safe.is_(True),
         RuntimeCheckpoint.deleted_at.is_(None),
@@ -55,7 +60,7 @@ async def recovery_message(db, run, state) -> dict | None:
     ).order_by(InstanceInjectQueue.input_sequence)))
     return {"action": "restore", "execution_id": run.id, "owner_epoch": state.owner_epoch,
             "root_turn_id": run.root_turn_id, "checkpoint_id": cp.id, "restore_ref": cp.restore_ref,
-            "checksum": cp.checksum, "boulder": cp.boulder,
+            "checksum": cp.checksum, "boulder": cp.boulder, "total_tokens": run.token_total,
             "inputs": [{"input_id": r.id, "payload": r.payload} for r in inputs]}
 
 
