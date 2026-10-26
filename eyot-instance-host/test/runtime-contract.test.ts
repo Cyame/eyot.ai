@@ -94,3 +94,38 @@ test('a rejected acknowledgement never becomes application and lease loss fences
     assert.ok(sent.some(m => m.payload.kind === 'owner.stopped'));
   } finally { await session.close(); await delay(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test('offline fencing replays stop proof before initializing a replacement executor', async () => {
+  const root = mkdtempSync('/tmp/eyc-');
+  const adapter = new IndependentExecutor();
+  let starts = 0;
+  adapter.initialize = async services => { starts++; adapter.services = services; adapter.ready = true; };
+  const journal = new RuntimeJournal(root);
+  const sent: TunnelMessage[] = [];
+  let session: RuntimeSession;
+  let reconnects = 0;
+  session = new RuntimeSession(adapter, journal, message => {
+    sent.push(message);
+    setImmediate(() => void session.handle({ ...makeMessage('runtime.ack', {
+      ok: true, lease_expires_at: new Date(Date.now()+30000).toISOString(),
+    }), reply_to: message.id }));
+    return true;
+  }, async () => ({}), () => { reconnects++; });
+  const auth = (epoch: number) => session.authenticate({ contract_version: 2, owner_epoch: epoch,
+    lease_expires_at: new Date(Date.now()+30000).toISOString() });
+  try {
+    await auth(1);
+    session.disconnect();
+    await session.reconcile();
+    assert.equal(adapter.ready, false);
+    assert.ok(new RuntimeJournal(root).state.outbox.some(m => m.payload.kind === 'owner.stopped'));
+    await auth(1);
+    assert.equal(starts, 1, 'replacement started before the old stop proof was acknowledged');
+    assert.equal(session.ready, false);
+    await delay();
+    assert.equal(reconnects, 1);
+    await auth(2);
+    assert.equal(starts, 2);
+    assert.equal(session.ready, true);
+  } finally { await session.close(); await delay(); rmSync(root, { recursive: true, force: true }); }
+});

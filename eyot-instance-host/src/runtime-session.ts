@@ -33,6 +33,16 @@ export class RuntimeSession implements ExecutorServices {
     this.epoch = nextEpoch;
     this.leaseUntil = Date.parse(String(payload.lease_expires_at));
     this.authenticated = true;
+    // A disconnected executor may have fenced itself after lease expiry.
+    // Replay its durable stop proof before initializing a replacement loop.
+    const pendingStop = this.journal.state.outbox.some(message =>
+      message.payload.kind === "owner.stopped" && message.payload.owner_epoch === nextEpoch);
+    if (pendingStop) {
+      this.stopped = true;
+      this.sent.clear();
+      this.flush();
+      return;
+    }
     this.stopped = false;
     this.sent.clear();
     // A new owner never replays old commands. Recovery is coordinated from
@@ -61,6 +71,7 @@ export class RuntimeSession implements ExecutorServices {
         }
         this.journal.acknowledge(id);
         pending?.resolve(message.payload);
+        if (original?.payload.kind === "owner.stopped") this.reconnect();
       } else {
         // A rejected frame is not a receipt of application.
         this.journal.acknowledge(id);
@@ -156,9 +167,8 @@ export class RuntimeSession implements ExecutorServices {
     this.initialized = false;
     for (const pending of this.waiting.values()) pending.reject(new Error("runtime.owner_stale"));
     this.waiting.clear();
-    if (this.authenticated) {
-      void this.fact({ kind: "owner.stopped" }).then(() => this.reconnect()).catch(() => this.reconnect());
-    }
+    // Persist even while disconnected; takeover needs proof, not lease expiry.
+    void this.fact({ kind: "owner.stopped" }).catch(() => this.reconnect());
   }
   reconcile(): Promise<void> { return this.fence(); }
   async close(): Promise<void> {

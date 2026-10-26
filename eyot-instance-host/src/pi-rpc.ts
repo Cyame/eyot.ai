@@ -5,6 +5,7 @@
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { OwnedProcesses } from "./owned-processes.js";
 import { buildPiEnvironment, materializeProvider, safeDiagnostic, sanitizeEvent } from "./provider-runtime.js";
 
 export type PiEvent = Record<string, unknown> & { type?: string };
@@ -27,6 +28,7 @@ export class PiRpc extends EventEmitter {
   private readonly log: (msg: string, ...args: unknown[]) => void;
   private started = false;
   private groupId: number | undefined;
+  private owned?: OwnedProcesses;
   private pending = new Map<string, { resolve: (v: PiEvent) => void; reject: (e: Error) => void }>();
 
   constructor(opts: PiRpcOptions = {}) {
@@ -61,6 +63,7 @@ export class PiRpc extends EventEmitter {
       detached: true,
     });
     this.groupId = this.child.pid;
+    if (this.groupId) this.owned = new OwnedProcesses(this.groupId);
 
     this.child.stdout.on("data", (chunk: Buffer) => {
       this.buffer += chunk.toString("utf8");
@@ -145,7 +148,7 @@ export class PiRpc extends EventEmitter {
   kill(): void {
     if (!this.child) return;
     try {
-      if (this.groupId) process.kill(-this.groupId, "SIGTERM");
+      this.owned?.signal("SIGTERM");
     } catch {
       /* ignore */
     }
@@ -157,14 +160,16 @@ export class PiRpc extends EventEmitter {
     this.abort();
     const group = this.groupId;
     if (!group) return;
-    const alive = () => { try { process.kill(-group, 0); return true; } catch { return false; } };
+    const alive = () => this.owned?.alive() ?? false;
     for (const signal of [null, "SIGTERM", "SIGKILL"] as const) {
       if (!alive()) break;
-      if (signal) { try { process.kill(-group, signal); } catch { /* already gone */ } }
+      if (signal) this.owned?.signal(signal);
       const until = Date.now() + (signal === "SIGKILL" ? 2000 : 5000);
       while (alive() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 25));
     }
     if (alive()) throw new Error("runtime.stop_unconfirmed");
+    this.owned?.close();
+    this.owned = undefined;
     this.groupId = undefined;
   }
 
