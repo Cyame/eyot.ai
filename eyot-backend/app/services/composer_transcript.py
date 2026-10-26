@@ -328,6 +328,8 @@ async def enrich_composer_message_items(
                 "id": row.id,
                 "role": row.role,
                 "content": row.content,
+                "message_key": "composer.noPassageRecorded" if row.status == "notify_only" else None,
+                "message_params": {"target": row.target_entity} if row.status == "notify_only" else None,
                 "target_entity": row.target_entity,
                 "target_entity_name": target_name,
                 "instance_id": row.instance_id,

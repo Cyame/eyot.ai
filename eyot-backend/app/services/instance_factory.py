@@ -103,6 +103,9 @@ async def create_introduced_instance(
             "errors.entity.not_found",
             f"Entity '{entity_id}' not found",
         )
+    from app.core.system_identity import require_user_entity
+
+    require_user_entity(entity)
     if require_namespace_match and entity.namespace_id != workspace.namespace_id:
         raise ConflictError(
             "entity.namespace_mismatch",

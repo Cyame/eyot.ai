@@ -213,8 +213,13 @@ async def test_user_without_passage_routes_to_cerebellum(
     # V47-8: system stub replaced by an assistant template reply.
     assert roles == {"user", "assistant"}
     assistant = next(m for m in msgs if m.role == "assistant")
-    assert "尚未连接通道" in assistant.content
-    assert "请先在拓扑中连接通道后再试" in assistant.content
+    assert assistant.status == "notify_only"
+    assert "no execution was started" in assistant.content
+    from app.services.composer_transcript import enrich_composer_message_items
+
+    serialized = await enrich_composer_message_items(session, [assistant])
+    assert serialized[0]["message_key"] == "composer.noPassageRecorded"
+    assert serialized[0]["message_params"] == {"target": "ceshi"}
     # notify-only: no turn is created for the cerebellum reply.
     assert all(m.turn_id is None for m in msgs)
 

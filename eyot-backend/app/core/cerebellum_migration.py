@@ -276,6 +276,8 @@ async def ensure_cerebellum_entity_and_instance(
             f"Workspace '{workspace_id}' not found",
         )
 
+    await db.execute(sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:identity, 0))"),
+                     {"identity": f"cerebellum:{workspace.namespace_id}"})
     entity = (
         await db.execute(
             sa.select(Entity).where(

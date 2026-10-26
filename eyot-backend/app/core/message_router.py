@@ -108,10 +108,10 @@ async def _route_to_cerebellum(
         status="completed",
         author_user_id=author_user_id,
     )
-    # V47-8 template reply: composer transcript stores plaintext (same as the
-    # legacy stub and user messages), so no i18n message_key here; API-level
-    # errors are the only surface that carries message_keys.
-    template_reply = f"@{directive.target_entity} 尚未连接通道，消息已转交小脑。请先在拓扑中连接通道后再试。"
+    template_reply = (
+        f"@{directive.target_entity} has no Passage. Notification recorded; "
+        "no execution was started. Connect a Passage before trying again."
+    )
     await append_composer_message(
         session,
         workspace_id=workspace_id,
@@ -119,7 +119,7 @@ async def _route_to_cerebellum(
         content=template_reply,
         target_entity=directive.target_entity,
         instance_id=instance_id,
-        status="completed",
+        status="notify_only",
     )
     # V47-2: cerebellum collaboration job is notify-only — no wake, no new turn.
     if instance_id is not None:  # route_message only reaches here with an active instance
@@ -169,6 +169,15 @@ async def route_message(
                 target_entity=directive.target_entity,
                 delivered=False,
                 reason="entity_not_found",
+            )
+        ]
+
+    if entity.is_cerebellum:
+        return [
+            MessageDeliveryResult(
+                target_entity=directive.target_entity,
+                delivered=False,
+                reason="system_entity_protected",
             )
         ]
 

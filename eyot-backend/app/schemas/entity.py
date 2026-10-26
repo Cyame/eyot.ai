@@ -4,12 +4,21 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from app.core.slug import KebabSlug
 
 
-class EntityCreate(BaseModel):
+class UserEntityInput(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def reject_system_identity(cls, value):
+        if isinstance(value, dict) and "is_cerebellum" in value:
+            raise ValueError("System identity is read-only and belongs to lifecycle hooks")
+        return value
+
+
+class EntityCreate(UserEntityInput):
     name: str
     slug: KebabSlug
     namespace_id: str | None = None
@@ -19,12 +28,16 @@ class EntityCreate(BaseModel):
     system_prompt: str | None = None
     config_override: dict | None = None
     has_knowledge: list[str] | None = None
-    # v4.3 D7: cerebellum flag — settable via API (partial-unique enforces
-    # at most one per Namespace).
-    is_cerebellum: bool = False
+
+    @field_validator("preset_slug")
+    @classmethod
+    def user_preset(cls, value):
+        if value == "cerebellum-baseclass":
+            raise ValueError("The cerebellum preset belongs to system lifecycle hooks")
+        return value
 
 
-class EntityUpdate(BaseModel):
+class EntityUpdate(UserEntityInput):
     slug: KebabSlug | None = None
     name: str | None = None
     preset_slug: str | None = None
@@ -33,8 +46,13 @@ class EntityUpdate(BaseModel):
     system_prompt: str | None = None
     config_override: dict | None = None
     has_knowledge: list[str] | None = None
-    # v4.3 D7: flipping this on must still respect the one-per-namespace rule.
-    is_cerebellum: bool | None = None
+
+    @field_validator("preset_slug")
+    @classmethod
+    def user_preset(cls, value):
+        if value == "cerebellum-baseclass":
+            raise ValueError("The cerebellum preset belongs to system lifecycle hooks")
+        return value
 
 
 class EntityOut(BaseModel):

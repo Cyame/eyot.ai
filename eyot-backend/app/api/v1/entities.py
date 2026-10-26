@@ -97,7 +97,7 @@ async def list_entities(
     limit: int = 50,
     offset: int = 0,
     namespace_id: str | None = Query(None),
-    is_cerebellum: bool | None = Query(None),
+    is_cerebellum: bool = Query(False),
     x_organization_id: XOrgIdHeader = None,
 ) -> OffsetPage:
     """Return a paginated list of active (non-deleted) entities."""
@@ -108,8 +108,7 @@ async def list_entities(
     stmt = stmt.where(Entity.namespace_id.in_(allowed_ns))
     if namespace_id is not None:
         stmt = stmt.where(Entity.namespace_id == namespace_id)
-    if is_cerebellum is not None:
-        stmt = stmt.where(Entity.is_cerebellum.is_(is_cerebellum))
+    stmt = stmt.where(Entity.is_cerebellum.is_(is_cerebellum))
     page = await paginate_offset(db, stmt, offset, min(limit, 200))
     items = [await _entity_out(db, e) for e in page.items]
     return OffsetPage(
@@ -183,23 +182,6 @@ async def create_entity(
             f"Entity slug '{body.slug}' is already taken",
         )
 
-    # v4.3 D7: at most one is_cerebellum Entity per namespace
-    # (partial unique uq_entities_cerebellum_per_ns).
-    if body.is_cerebellum:
-        cb = await db.execute(
-            select(Entity).where(
-                Entity.namespace_id == namespace_id,
-                Entity.is_cerebellum.is_(True),
-                Entity.deleted_at.is_(None),
-            )
-        )
-        if cb.scalar_one_or_none() is not None:
-            raise ConflictError(
-                "entity.cerebellum_already_exists",
-                "errors.entity.cerebellum_already_exists",
-                "A cerebellum entity already exists in this namespace",
-            )
-
     from app.core.migration_hash import compute_entity_migration_hash
 
     entity = Entity(
@@ -212,7 +194,7 @@ async def create_entity(
         system_prompt=body.system_prompt,
         config_override=_strip_config_override_caps(body.config_override),
         has_knowledge=body.has_knowledge,
-        is_cerebellum=body.is_cerebellum,
+        is_cerebellum=False,
     )
     db.add(entity)
     await db.flush()
@@ -270,23 +252,6 @@ async def update_entity(
             "errors.entity.preset_not_found",
             f"Preset '{body.preset_slug}' not found",
         )
-
-    # v4.3 D7: turning is_cerebellum on must respect one-per-namespace.
-    if body.is_cerebellum is True and not entity.is_cerebellum:
-        cb = await db.execute(
-            select(Entity).where(
-                Entity.namespace_id == entity.namespace_id,
-                Entity.is_cerebellum.is_(True),
-                Entity.deleted_at.is_(None),
-                Entity.id != entity.id,
-            )
-        )
-        if cb.scalar_one_or_none() is not None:
-            raise ConflictError(
-                "entity.cerebellum_already_exists",
-                "errors.entity.cerebellum_already_exists",
-                "A cerebellum entity already exists in this namespace",
-            )
 
     if "slug" in body.model_fields_set and body.slug is not None and body.slug != entity.slug:
         clash = await db.execute(

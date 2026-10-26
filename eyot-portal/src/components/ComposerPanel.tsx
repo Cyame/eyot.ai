@@ -864,7 +864,11 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
             role={msg.role}
             target={msg.target_entity}
             targetName={msg.target_entity_name ?? entityLabel(msg.target_entity)}
-            content={msg.content}
+            content={
+              msg.message_key
+                ? t(msg.message_key, { ...msg.message_params, defaultValue: msg.content })
+                : msg.content
+            }
             status={msg.status}
             authorUsername={msg.author_username ?? null}
             authorDisplayName={
@@ -962,7 +966,9 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
               const reasonLabel =
                 d.reason === 'routed_to_cerebellum'
                   ? t('composer.routedToCerebellum')
-                  : (d.reason ?? t('composer.blocked'));
+                  : d.reason === 'system_entity_protected'
+                    ? t('composer.systemEntityProtected')
+                    : (d.reason ?? t('composer.blocked'));
               return (
                 <li
                   key={`${row.target_entity ?? 'none'}-${d.reason ?? 'blocked'}`}

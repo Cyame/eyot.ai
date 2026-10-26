@@ -312,7 +312,9 @@ async def _route_control_directive(
 
     from app.core.config import settings
     from app.core.harness_supervisor import supervisor
+    from app.core.system_identity import protect_reference
 
+    await protect_reference(session, "instance", instance.id)
     control = None
     if settings.EYOT_RUNTIME_V2_ENABLED:
         from app.core.permissions import require_workspace_permission

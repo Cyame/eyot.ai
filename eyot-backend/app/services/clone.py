@@ -130,6 +130,9 @@ async def clone_entity(db: AsyncSession, *, source_id: str, actor_user_id: str,
     if source is None or source.deleted_at is not None:
         raise NotFoundError("entity.not_found", "errors.entity.not_found",
                             f"Entity '{source_id}' not found")
+    from app.core.system_identity import require_user_entity
+
+    require_user_entity(source)
     new_slug = _new_slug(source.slug, slug)
     clash = await db.execute(select(Entity.id).where(
         Entity.namespace_id == source.namespace_id, Entity.slug == new_slug,
@@ -242,6 +245,7 @@ async def clone_organization(db: AsyncSession, *, source_id: str, actor_user_id:
         await db.flush()
         ns_map[ns.id] = new_ns
 
+    cloned_workspaces = []
     for ws in source_ws:
         new_ws = Workspace(namespace_id=ns_map[ws.namespace_id].id, slug=ws.slug, name=ws.name)
         db.add(new_ws)
@@ -252,6 +256,7 @@ async def clone_organization(db: AsyncSession, *, source_id: str, actor_user_id:
         db.add(CentralHub(workspace_id=new_ws.id))
         db.add(Vault(workspace_id=new_ws.id))
         await db.flush()
+        cloned_workspaces.append(new_ws)
 
     for entity in source_entities:
         ne = Entity(namespace_id=ns_map[entity.namespace_id].id, slug=entity.slug,
@@ -265,6 +270,11 @@ async def clone_organization(db: AsyncSession, *, source_id: str, actor_user_id:
                              source_parent_id=entity.id, new_parent_id=ne.id, ref_col="ai_gene_id")
         await _clone_junction(db, EntityCapability, parent_col="entity_id",
                              source_parent_id=entity.id, new_parent_id=ne.id, ref_col="capability_id")
+
+    from app.core.cerebellum_migration import ensure_cerebellum_entity_and_instance
+
+    for new_ws in cloned_workspaces:
+        await ensure_cerebellum_entity_and_instance(db, new_ws.id)
 
     source_bcs = (await db.execute(select(BaseClass).where(
         BaseClass.organization_id == source.id, BaseClass.scope != "system",
@@ -339,5 +349,8 @@ async def clone_workspace(db: AsyncSession, *, source_id: str, actor_user_id: st
                        payload={"source_passage_id": p.id, "reason": "lost_endpoint",
                                 "new_workspace_id": new_ws.id}, session=db)
     await db.flush()
+    from app.core.cerebellum_migration import ensure_cerebellum_entity_and_instance
+
+    await ensure_cerebellum_entity_and_instance(db, new_ws.id)
     await _emit_clone(db, WORKSPACE_CLONED, "workspace", new_ws.id, actor_user_id, source_id)
     return new_ws

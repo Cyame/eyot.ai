@@ -544,12 +544,14 @@ class TestCloneOrganization:
                 new_entities = (await verify.execute(select(Entity).where(
                     Entity.namespace_id == target_ns.id, Entity.deleted_at.is_(None)
                 ))).scalars().all()
-                assert len(new_entities) == 1
+                assert len([e for e in new_entities if not e.is_cerebellum]) == 1
+                assert len([e for e in new_entities if e.is_cerebellum]) == 1
 
                 new_instances = (await verify.execute(select(Instance).where(
                     Instance.workspace_id == new_ws[0].id, Instance.deleted_at.is_(None)
                 ))).scalars().all()
-                assert new_instances == []
+                for inst in new_instances:
+                    assert (await verify.get(Entity, inst.entity_id)).is_cerebellum
 
                 from app.models.event import Event
 
@@ -738,7 +740,9 @@ class TestCloneOrganization:
                 instances = (await verify.execute(select(Instance).where(
                     Instance.workspace_id.in_(new_ws_ids), Instance.deleted_at.is_(None)
                 ))).scalars().all()
-                assert instances == []
+                assert len(instances) == len(new_ws)
+                for inst in instances:
+                    assert (await verify.get(Entity, inst.entity_id)).is_cerebellum
         finally:
             await engine.dispose()
 
@@ -1208,7 +1212,9 @@ class TestCloneWorkspace:
                 new_instances = (await verify.execute(select(Instance).where(
                     Instance.workspace_id == new_ws_id, Instance.deleted_at.is_(None)
                 ))).scalars().all()
-                assert new_instances == []
+                assert len(new_instances) == 1
+                for inst in new_instances:
+                    assert (await verify.get(Entity, inst.entity_id)).is_cerebellum
         finally:
             await engine.dispose()
 

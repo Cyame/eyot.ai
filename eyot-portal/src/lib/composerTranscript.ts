@@ -6,6 +6,8 @@ export type TranscriptMessage = {
   readonly id: string;
   readonly role: string;
   readonly content: string;
+  readonly message_key?: string | null;
+  readonly message_params?: Record<string, string> | null;
   readonly target_entity: string | null;
   /** Prefer display_name (大名); falls back to slug — same as Lost One labels. */
   readonly target_entity_name?: string | null;

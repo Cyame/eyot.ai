@@ -106,10 +106,8 @@ class TestWorkspaceCreateBaseline:
         assert resp.status_code == 201, resp.text
         # v4.3: the legacy table is no longer written on workspace create.
         agents = (
-            await session.execute(
-                select(CerebellumAgent).where(CerebellumAgent.deleted_at.is_(None))
-            )
-        ).scalars().all()
+            (await session.execute(select(CerebellumAgent).where(CerebellumAgent.deleted_at.is_(None)))).scalars().all()
+        )
         assert len(agents) == 0
 
 
@@ -127,9 +125,7 @@ class TestCerebellumMigration:
         namespace_factory,
     ) -> None:
         ns = await namespace_factory(slug="mig-1")
-        ws, agent = await _make_ws_with_agent(
-            session, ns, system_prompt="Be wise, little brain"
-        )
+        ws, agent = await _make_ws_with_agent(session, ns, system_prompt="Be wise, little brain")
         await session.commit()
 
         report = await _run_migration(db_url)
@@ -173,9 +169,7 @@ class TestCerebellumMigration:
         namespace_factory,
     ) -> None:
         ns = await namespace_factory(slug="mig-2")
-        await _make_ws_with_agent(
-            session, ns, name="Stratum", base_slug="strategist", loop_status="running"
-        )
+        await _make_ws_with_agent(session, ns, name="Stratum", base_slug="strategist", loop_status="running")
         await session.commit()
         await _run_migration(db_url)
 
@@ -189,11 +183,7 @@ class TestCerebellumMigration:
         ).scalar_one()
         assert entity.name == "Stratum"
         assert entity.preset_slug == "strategist"
-        instance = (
-            await session.execute(
-                select(Instance).where(Instance.entity_id == entity.id)
-            )
-        ).scalar_one()
+        instance = (await session.execute(select(Instance).where(Instance.entity_id == entity.id))).scalar_one()
         assert instance.status == "running"
 
     @pytest.mark.asyncio
@@ -248,23 +238,31 @@ class TestCerebellumMigration:
         assert second["instances_created"] == 0
 
         entities = (
-            await session.execute(
-                select(Entity).where(
-                    Entity.namespace_id == ns.id,
-                    Entity.is_cerebellum.is_(True),
-                    Entity.deleted_at.is_(None),
+            (
+                await session.execute(
+                    select(Entity).where(
+                        Entity.namespace_id == ns.id,
+                        Entity.is_cerebellum.is_(True),
+                        Entity.deleted_at.is_(None),
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         assert len(entities) == 1
         instances = (
-            await session.execute(
-                select(Instance).where(
-                    Instance.entity_id == entities[0].id,
-                    Instance.deleted_at.is_(None),
+            (
+                await session.execute(
+                    select(Instance).where(
+                        Instance.entity_id == entities[0].id,
+                        Instance.deleted_at.is_(None),
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         assert len(instances) == 1
 
     @pytest.mark.asyncio
@@ -298,14 +296,18 @@ class TestCerebellumMigration:
         assert report["merged"] == 1
 
         entities = (
-            await session.execute(
-                select(Entity).where(
-                    Entity.namespace_id == ns.id,
-                    Entity.is_cerebellum.is_(True),
-                    Entity.deleted_at.is_(None),
+            (
+                await session.execute(
+                    select(Entity).where(
+                        Entity.namespace_id == ns.id,
+                        Entity.is_cerebellum.is_(True),
+                        Entity.deleted_at.is_(None),
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         assert len(entities) == 1
         # winner is the newest heartbeat → its identity wins
         assert entities[0].name == "New"
@@ -325,10 +327,8 @@ class TestCerebellumMigration:
 
         # §6.3: conflict → cerebellum.migration_merged event
         events = (
-            await session.execute(
-                select(Event).where(Event.type == "cerebellum.migration_merged")
-            )
-        ).scalars().all()
+            (await session.execute(select(Event).where(Event.type == "cerebellum.migration_merged"))).scalars().all()
+        )
         assert len(events) == 1
         assert events[0].payload["agent_id"] == agent_a.id
 
@@ -393,9 +393,7 @@ class TestCerebellumMigration:
             is_cerebellum=True,
             system_prompt=None,
         )
-        ws, agent = await _make_ws_with_agent(
-            session, ns, system_prompt="backfilled prompt"
-        )
+        ws, agent = await _make_ws_with_agent(session, ns, system_prompt="backfilled prompt")
         await session.commit()
         await _run_migration(db_url)
 
@@ -459,26 +457,18 @@ class TestWorkspaceCreateSwitch:
 
         # No legacy table writes anymore.
         agents = (
-            await session.execute(
-                select(CerebellumAgent).where(CerebellumAgent.deleted_at.is_(None))
-            )
-        ).scalars().all()
+            (await session.execute(select(CerebellumAgent).where(CerebellumAgent.deleted_at.is_(None)))).scalars().all()
+        )
         assert len(agents) == 0
 
         # The cerebellum is now an Entity + Instance.
-        entities = (
-            await session.execute(
-                select(Entity).where(Entity.is_cerebellum.is_(True))
-            )
-        ).scalars().all()
+        entities = (await session.execute(select(Entity).where(Entity.is_cerebellum.is_(True)))).scalars().all()
         assert len(entities) == 1
         assert entities[0].slug == "cerebellum"
         assert entities[0].is_cerebellum is True
         instances = (
-            await session.execute(
-                select(Instance).where(Instance.entity_id == entities[0].id)
-            )
-        ).scalars().all()
+            (await session.execute(select(Instance).where(Instance.entity_id == entities[0].id))).scalars().all()
+        )
         assert len(instances) == 1
 
 
@@ -554,100 +544,117 @@ class TestEntityIsCerebellum:
         assert resp.status_code == 201, resp.text
         return resp.json()["id"]
 
-    @pytest.mark.asyncio
-    async def test_create_and_update_accept_is_cerebellum(
-        self, client: TestClient, session: AsyncSession
-    ) -> None:
+    def test_public_api_rejects_system_identity_fields(self, client: TestClient):
         token = _register(client, "cb-ent", "cb-ent@t.co")
         ns_id = self._new_ns(client, token)
-        resp = client.post(
+        body = {"slug": "ordinary", "name": "Ordinary", "namespace_id": ns_id}
+        for value in [True, False]:
+            response = client.post("/api/v1/entities", headers=_h(token), json={**body, "is_cerebellum": value})
+            assert response.status_code == 422
+        normal = client.post("/api/v1/entities", headers=_h(token), json=body)
+        assert normal.status_code == 201 and not normal.json()["is_cerebellum"]
+        response = client.patch(
+            "/api/v1/entities/" + normal.json()["id"], headers=_h(token), json={"is_cerebellum": True}
+        )
+        assert response.status_code == 422
+        reserved = client.post(
             "/api/v1/entities",
             headers=_h(token),
-            json={
-                "slug": "cb-main",
-                "name": "Cerebellum Main",
-                "namespace_id": ns_id,
-                "is_cerebellum": True,
-            },
+            json={**body, "slug": "reserved", "preset_slug": "cerebellum-baseclass"},
         )
-        assert resp.status_code == 201, resp.text
-        assert resp.json()["is_cerebellum"] is True
-        entity_id = resp.json()["id"]
+        assert reserved.status_code == 422
 
-        row = await session.get(Entity, entity_id)
-        assert row is not None
-        assert row.is_cerebellum is True  # real DB row, not just HTTP 200
-
-        upd = client.patch(
-            f"/api/v1/entities/{entity_id}",
-            headers=_h(token),
-            json={"is_cerebellum": False},
-        )
-        assert upd.status_code == 200, upd.text
-        assert upd.json()["is_cerebellum"] is False
-
-    def test_create_second_cerebellum_in_same_ns_conflicts(
-        self, client: TestClient
-    ) -> None:
-        token = _register(client, "cb-conflict", "cb-conflict@t.co")
+    def test_system_hook_is_idempotent_and_ordinary_mutators_are_denied(self, client: TestClient):
+        token = _register(client, "cb-protected", "cb-protected@t.co")
         ns_id = self._new_ns(client, token)
-        first = client.post(
-            "/api/v1/entities",
-            headers=_h(token),
-            json={
-                "slug": "cb-one",
-                "name": "Cerebellum One",
-                "namespace_id": ns_id,
-                "is_cerebellum": True,
-            },
-        )
-        assert first.status_code == 201, first.text
-        second = client.post(
-            "/api/v1/entities",
-            headers=_h(token),
-            json={
-                "slug": "cb-two",
-                "name": "Cerebellum Two",
-                "namespace_id": ns_id,
-                "is_cerebellum": True,
-            },
-        )
-        assert second.status_code == 409, second.text
-        assert second.json()["error_code"] == "entity.cerebellum_already_exists"
+        headers = _h(token)
+        workspace = client.post(
+            "/api/v1/workspaces",
+            headers=headers,
+            json={"namespace_id": ns_id, "name": "Protected", "slug": "protected"},
+        ).json()
+        path = "/api/v1/central-hubs/" + workspace["id"] + "/cerebellum"
+        brain = client.get(path, headers=headers).json()
+        assert client.get(path, headers=headers).json()["entity_id"] == brain["entity_id"]
+        eid, iid = brain["entity_id"], brain["instance_id"]
+        attempts = [
+            ("PATCH", "/entities/" + eid, {"name": "hijacked"}),
+            ("PATCH", "/entities/" + eid, {"system_prompt": "hijacked"}),
+            ("DELETE", "/entities/" + eid, None),
+            ("POST", "/entities/" + eid + "/clone", {"name": "copy", "slug": "copy"}),
+            ("POST", "/entities/" + eid + "/capabilities", {"capability_id": str(uuid.uuid4())}),
+            ("DELETE", "/entities/" + eid + "/ai-genes/" + str(uuid.uuid4()), None),
+            ("POST", "/learning/entities/" + eid + "/promote", {}),
+            ("POST", "/learning/entities/" + eid + "/transmute", {}),
+            ("PATCH", "/instances/" + iid, {"runtime_config": {"model": "hijacked"}}),
+            ("DELETE", "/instances/" + iid, None),
+        ]
+        for method, route, body in attempts:
+            result = client.request(method, "/api/v1" + route, headers=headers, json=body)
+            assert result.status_code == 403, (route, result.text)
+            assert result.json()["error_code"] == "entity.system_managed"
+        # The hub remains the authorized configuration surface.
+        updated = client.patch(path, headers=headers, json={"system_prompt": "authorized hub configuration"})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["system_prompt"] == "authorized hub configuration"
 
-    def test_list_filters_by_is_cerebellum(self, client: TestClient) -> None:
+    def test_default_catalog_hides_system_and_explicit_filter_reads_it(self, client: TestClient):
         token = _register(client, "cb-list", "cb-list@t.co")
         ns_id = self._new_ns(client, token)
+        headers = _h(token)
         normal = client.post(
-            "/api/v1/entities",
-            headers=_h(token),
-            json={"slug": "plain", "name": "Plain", "namespace_id": ns_id},
+            "/api/v1/entities", headers=headers, json={"slug": "plain", "name": "Plain", "namespace_id": ns_id}
         )
-        assert normal.status_code == 201, normal.text
-        cb = client.post(
-            "/api/v1/entities",
-            headers=_h(token),
-            json={
-                "slug": "cb-flag",
-                "name": "Flagged",
-                "namespace_id": ns_id,
-                "is_cerebellum": True,
-            },
+        assert normal.status_code == 201
+        client.post(
+            "/api/v1/workspaces",
+            headers=headers,
+            json={"namespace_id": ns_id, "slug": "system-owner", "name": "System owner"},
         )
-        assert cb.status_code == 201, cb.text
+        default = client.get(f"/api/v1/entities?namespace_id={ns_id}", headers=headers).json()
+        assert [item["slug"] for item in default["items"]] == ["plain"]
+        system = client.get(f"/api/v1/entities?is_cerebellum=true&namespace_id={ns_id}", headers=headers).json()
+        assert len(system["items"]) == 1 and system["items"][0]["is_cerebellum"]
 
-        only_cb = client.get(
-            f"/api/v1/entities?is_cerebellum=true&namespace_id={ns_id}",
-            headers=_h(token),
-        )
-        assert only_cb.status_code == 200
-        cb_slugs = {i["slug"] for i in only_cb.json()["items"]}
-        assert cb_slugs == {"cb-flag"}
 
-        only_plain = client.get(
-            f"/api/v1/entities?is_cerebellum=false&namespace_id={ns_id}",
-            headers=_h(token),
-        )
-        assert only_plain.status_code == 200
-        plain_slugs = {i["slug"] for i in only_plain.json()["items"]}
-        assert plain_slugs == {"plain"}
+@pytest.mark.asyncio
+async def test_concurrent_system_hooks_share_identity_and_deny_service_bypass(session, workspace_factory, db_url):
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.core.cerebellum_migration import ensure_cerebellum_entity_and_instance
+    from app.core.errors import ForbiddenError
+    from app.core.message_router import route_message
+    from app.schemas.slash import Directive
+    from app.services.clone import clone_entity
+    from app.services.instance_factory import create_introduced_instance
+
+    first = await workspace_factory()
+    second = await workspace_factory(namespace_id=first.namespace_id)
+    await session.commit()
+    engine = create_async_engine(db_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def ensure(workspace_id):
+        async with factory() as db:
+            entity, instance = await ensure_cerebellum_entity_and_instance(db, workspace_id)
+            await db.commit()
+            return entity.id, instance.id
+
+    try:
+        results = await asyncio.gather(ensure(first.id), ensure(second.id), ensure(first.id))
+        assert results[0][0] == results[1][0] == results[2][0]
+        assert results[0][1] == results[2][1] != results[1][1]
+        async with factory() as db:
+            entity = await db.get(Entity, results[0][0])
+            with pytest.raises(ForbiddenError):
+                await clone_entity(db, source_id=entity.id, actor_user_id=str(uuid.uuid4()))
+            with pytest.raises(ForbiddenError):
+                await create_introduced_instance(db, entity_id=entity.id, workspace_id=first.id)
+            routed = await route_message(db, str(uuid.uuid4()), first.id,
+                                         Directive(target_entity=entity.slug, cmd="", args=["hello"]))
+            assert routed[0].reason == "system_entity_protected"
+            assert not routed[0].delivered
+    finally:
+        await engine.dispose()

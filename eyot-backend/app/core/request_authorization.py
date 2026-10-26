@@ -107,6 +107,10 @@ async def authorize_request(request: Request, db: AsyncSession, user: CurrentUse
                 raise ForbiddenError(
                     "organization.mismatch", "errors.organization.mismatch", "Organization context mismatch"
                 )
+            if request.method not in {"GET", "HEAD", "OPTIONS"}:
+                from app.core.system_identity import protect_reference
+
+                await protect_reference(db, kind, identifier)
             scopes.append((scope, kind))
 
     special_ids = {
