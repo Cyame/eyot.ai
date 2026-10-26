@@ -74,7 +74,7 @@ async def enqueue_inject(
     req = InjectEnqueueRequest(kind=kind, delivery_mode=delivery_mode, tldr=tldr)
     validate_tldr(req.tldr, prose_length=compute_prose_length(payload))
 
-    from app.services.execution_store import conflict, lock_state
+    from app.services.execution_store import active_execution, conflict, lock_state
 
     state = await lock_state(session, instance_id)
     if request_key:
@@ -100,6 +100,14 @@ async def enqueue_inject(
         from_membership_id=from_membership_id, requires_response=requires_response,
         request_key=request_key, request_hash=request_hash,
     )
+    # Bind under the same Instance mutex used by settlement. An input accepted
+    # during a pause or between coordinator ticks must hold its execution open.
+    if req.delivery_mode != "notify" and req.kind not in {"gene_inject", "capability_inject"}:
+        run = await active_execution(session, instance_id)
+        if run:
+            row.execution_id = run.id
+            if run.status == "finalizing":
+                run.status = "running"
     session.add(row)
     await session.flush()
 

@@ -65,6 +65,7 @@ async def enqueue_user_input(db: AsyncSession, *, instance_id: str, workspace_id
             status="queued", author_user_id=sender.user_id,
         )
         message.input_id = row.id
+        message.execution_id = row.execution_id
         await db.flush()
     return row.turn_id
 

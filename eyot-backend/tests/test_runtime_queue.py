@@ -196,3 +196,30 @@ async def test_legacy_executor_is_disabled_for_managed_instances(monkeypatch):
     await on_activation_triggered(
         resource_id=str(uuid4()), payload={"trigger": "on_mention", "workspace_id": str(uuid4())},
     )
+
+
+@pytest.mark.asyncio
+async def test_input_enqueued_while_paused_prevents_early_settlement(session, instance_factory):
+    from app.services.runtime_reports import finalize_execution
+
+    inst = await instance_factory()
+    state = await ready(session, inst)
+    first = await enqueue_inject(session, instance_id=inst.id, kind="collab_inject",
+                                 delivery_mode="wake", payload={"text": "first"})
+    await claim_inputs(session, inst.id, state.owner_epoch)
+    await input_receipt(session, inst.id, state.owner_epoch, first.id, "applied")
+    run = await active_execution(session, inst.id)
+    state.loop_status = "paused"
+    run.status = "paused"
+    await session.flush()
+    second = await enqueue_inject(session, instance_id=inst.id, kind="collab_inject",
+                                  delivery_mode="soft_inject", payload={"text": "second"})
+    assert second.execution_id == run.id
+    state.loop_status = "running"
+    run.status = "running"
+    await session.flush()
+    # Native settlement can reach us before the next coordinator claim.
+    result = await finalize_execution(session, run, source_event_id=str(uuid4()), outcome="completed")
+    assert result == {"terminal": False, "waiting_for_inputs": True}
+    claims = await claim_inputs(session, inst.id, state.owner_epoch)
+    assert claims[0]["input_id"] == second.id and claims[0]["execution_id"] == run.id
