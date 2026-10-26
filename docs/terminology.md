@@ -53,7 +53,9 @@ Lab **rank is retired**. There is no intern / researcher / director axis.
 
 - **Outer control plane (Eyot)** — Portal + Passage + CentralHub + deploy + observability. HarnessSupervisor is the outer loop registry. Eyot harnesses many role-harnesses; it is **not** a senpi studio.
 - **Inner role harness (后裔)** — Each Instance is a harness-agent entry specialized by 始祖. Loop engineering (Boulder / notepad / subagent) lives in-pod. Class of senpi · oh-my-openagent, not Eyot’s outer product.
-- **pi runtime** — Preferred sandboxed loop that drives each Instance. Entity overlay serializes to pi AgentConfig. React runtime optional. **Not** Senpi CLI.
+- **Instance integration contract（后裔接入契约）** — Eyot-owned message, delivery, control, receipt and execution-reporting rules shared by Instance implementations. Defined in [`runtime-integration.md`](runtime-integration.md); independent of a particular harness or engine.
+- **Instance Host adapter（后裔接入适配）** — Maps the Eyot contract to one bound harness/engine and reports execution facts. The current pi Host is the first implementation; future external harnesses or minimal ReAct agents follow the same contract.
+- **pi runtime** — Current preferred sandboxed loop, including role-specific customized pi instances. Its adapter translates Entity overlays to pi AgentConfig and native events to Eyot semantics. **Not** Senpi CLI.
 - **Ticket entry (far-term)** — Submitter files a ticket; SystemHub provisions and deploys a network; that Workspace’s cerebellum Instance returns the conclusion. Not shipped. See `design.zh.md` §10.3.
 - **托管运行时（managed runtime）** — Eyot creates and manages the Instance runtime (current online path: sandboxed pi). Bound at 创生; no hot-swap.
 - **外接运行时（attached / external runtime）** — An already-running local or remote runtime bound onto an Instance. Attach does not grant host directory access; directories need explicit grant / mount / file bridge. No hot-swap on the same Instance.

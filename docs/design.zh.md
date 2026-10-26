@@ -182,11 +182,13 @@ Eyot 的目标句是 **harness for harness**：它调度的不是一排聊天机
 
 ## 9. 运行时：协议中立，身体不热切换
 
-Tunnel WebSocket 是后裔的公共接入面：信封中性，pi 的内部事件在 Host 里消化，不进协议。控制动作用 interrupt / pause / resume 这类中立词，不把 `kill` / `abort` 泄漏成产品协议。
+**后裔通过统一的 Eyot 接入契约接入。** 当前实现和验收以不同定制化的 pi 实例为基础；后续其它 harness、engine 或最小 ReAct 自研 agent 都遵守相同的消息、投递、控制与上报规则。pi Host 是首个适配实现，公共接口以 Eyot 的领域语义为准。2026-10-26 用户确认的设计约束及 G06 验收见[后裔统一接入契约](runtime-integration.md)。
+
+当前公共接入面由 Tunnel WebSocket 与实例身份绑定的 internal API 承载。信封、控制回执、状态、用量和 checkpoint 都需保持中立；pi 的内部事件和命令在 Host 里消化。控制动作用 interrupt / pause / resume；requested、accepted、applied、failed 分开，只有实际生效才能确认 applied。不支持的操作明确拒绝。
 
 runtime 在创生或外接时绑死。**同一个后裔生命周期内不热切换**——热切换会让「这个身体是谁」变得不可审计。要换引擎，走以后定义的重新物化，不在原地重绑。
 
-**不预建** runtime 接口基类、adapter 市场、插件平台。第二种 runtime 真正要被管理层接管时，以现在的 pi Host 为模板做第二个接入，再从差异里抽最小抽象。
+**现在定义并守住公共契约**，G06 补接线时就落实，不能等到第二种 runtime 或 Session engine v2 才去除 pi 假设。仍不预建通用 runtime 接口基类、adapter 市场、插件平台；第二种生产实现有真实需求时再从差异提取代码复用。这项范围限制不妨碍用独立于 pi 的测试执行者验证契约。
 
 后裔是 K8s 上能重启、能看日志、能走九步诞生管线的对象，不是状态徽章。测试环境钉在 orbstack 的 `eyot` 命名空间，改了代码就要重新部署上去给人看——这是产品约束，不是运维偏好。
 

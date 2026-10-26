@@ -219,6 +219,8 @@ Pod 里入口是 Host，不是 Python `agent_runtime`：
 
 纪律（已在 v5.1 清过泄漏）：错误码禁止带 runtime 名（`host_*` / `turn_rejected`）；`control` 用 `interrupt|pause|resume`；done 不带 `finish_reason`。pi 命令名留在 Host 内部。
 
+**2026-10-26 接入设计约束（待落实）**：公共边界扩展为完整的[后裔统一接入契约](runtime-integration.md)，覆盖消息、投递、控制回执、执行状态、用量和 checkpoint。当前定制 pi Host 是首个 adapter，未来其它 harness/engine 或自研 ReAct agent 可实现同一契约。G06 当前仍缺控制发送调用方、pause/resume 处理和实际执行回执；`resume` 还会启动后端 Python loop。接口中立已有基础，完整控制闭环尚未实现。
+
 ### 8.2 创生与注入
 
 创生时 `knowledge_spawn` 把 has 知识解析进 `runtime_config["knowledge"]`；缺 require 只提示，不阻断。知识真源仍是 `knowledge_entries` 表，配置里那份是注入快照。
@@ -233,7 +235,7 @@ Pod 里入口是 Host，不是 Python `agent_runtime`：
 | `app/agent_runtime/loop.py` | 本地模式 `emit()`；K8s 模式 HTTP `internal/events` + `control/poll` | 旧 Boulder 进程内循环，测试仍覆盖；**不是**当前 pod 主入口 |
 | `python -m app.agent_runtime` | 历史 pod 入口 | 现网镜像走 Host |
 
-产品设计说「每个后裔由 pi 驱动」。实现上：**连上 Tunnel 就是这句话**；没连上则控制面用 LLM/stub 把 Composer 聊完，后裔身体不在场。
+当前生产后裔由 pi Host 驱动，这是首个接入实现。没连上 Tunnel 时，控制面用 LLM/stub 把 Composer 聊完，后裔身体不在场；该旁路不构成第二种生产 harness，也不能在 G06 resume 时作为同一 Instance 的另一执行者。
 
 外接已运行的 pi（attach）**没有**实现。Instance 行上也没有 runtime 类型列可热切换——符合「绑定后不热切换」，但 attach 语义本身尚未建模。
 
@@ -311,8 +313,8 @@ slash 语法前后端双份实现，有对测。这是协议，不是 UI 独有�
 
 这些还没做，但现在改协议时不能把门焊死：
 
-1. **Tunnel 保持 runtime 中立。** 新语义加字段，不加「pi 专用类型」。会话引擎 v2 的多模态要走这个窗口，不能事后把 base64 塞进 `text`。
-2. **不要预建 runtime 插件平台。** 第二种 runtime 用第二个 Host 实现出现，再抽最小差。
+1. **公共接入契约保持 runtime 中立。** 任务、控制回执和上报遵守 `runtime-integration.md`；G06 即落实该边界，不等会话引擎 v2。多模态演进仍需自己的协议设计，不能把 base64 塞进 `text`。
+2. **公共契约现在定义，通用 runtime 插件平台不预建。** 先做 pi 适配和独立契约测试，第二种生产实现出现后再抽最小代码复用。
 3. **Instance 仍是唯一执行体。** attach 外接 pi 时加绑定，不新造领域类型；目录访问单独授权。工单搭网也是创生后裔，不发明第二种身体。
 4. **多副本之前** 必须先外置：Tunnel hub、Composer turns、inject 轮询亲和、限流、Harness registry。现在默认 replica=1 是有意识的。
 5. **Composer 多模态** 挂现有 SSE/Tunnel 形状即可；不要和 Session store 整包重建绑在一次 diff 里。

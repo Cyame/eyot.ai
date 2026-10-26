@@ -5,7 +5,7 @@
 > **Current program**: **0.5.x hardening** — `.omo/plans/0-5-x-hardening.md` (overview `.omo/plans/0x-roadmap.md`).
 > **Naming (read these)**: [`terminology.zh.md`](terminology.zh.md) · [`terminology.md`](terminology.md) · [`metaphor-name-table.md`](metaphor-name-table.md).
 > **Archived PRDs / old subsystem docs**: [`archive/`](archive/) — do not treat as current direction.
-> **Last revision**: 2026-10-25（0.5.5.dev1 边界固化验收；产品方向不变）.
+> **Last revision**: 2026-10-26（确认 G06 统一接入契约；当前实现版本不变）.
 
 ---
 
@@ -33,6 +33,8 @@ Far queue: §5.4 / §7.
 
 2026-10-25：用户授权的 `0.5.5.dev1` 边界固化已完成 A–F，关闭设计/实现审计 G01–G04；[执行契约](boundary-hardening.md)与[验收证据](audits/2026-10-25-boundary-hardening.md)已记录。中枢、gene、协作的其余缺口继续按原程序和 proposal 门禁推进。
 
+2026-10-26：用户确认[后裔统一接入契约](runtime-integration.md)。G06 及关联缺口先定义符合 Eyot 消息规则的中立接口，当前定制 pi Host 做首个适配和真实验收；未来其它 harness/engine、自研 ReAct agent 复用同一语义。多 runtime 产品接入仍按 proposal 排队，公共契约从当前补缺口起遵守。
+
 ---
 
 ## 1. System goal blueprint
@@ -51,7 +53,7 @@ Chat agents reset every session. Eyot closes three loops those tools leave open:
 | **Memory** | Context window only | Append-only Memory on the Entity + 蜕变 / 演化 |
 | **Collaboration** | 1:1 flat chat | Shared Workspace + Passage near-neighbor + CentralHub + Topology |
 
-Inherited from `nodeskclaw`, rebuilt lighter and vision-first. **Inner** loop engineering (Boulder / breakers / notepad) is the class of senpi · oh-my-openagent — it lives **inside each 后裔**, specialized per 始祖. Eyot’s outer job is to harness many of those. Each **后裔** is driven by sandboxed **pi** (React runtime optional) — never by Senpi CLI as the Instance driver.
+Inherited from `nodeskclaw`, rebuilt lighter and vision-first. **Inner** loop engineering (Boulder / breakers / notepad) is the class of senpi · oh-my-openagent — it lives **inside each 后裔**, specialized per 始祖. Eyot’s outer job is to harness many of those. Current 后裔 implementations use customized sandboxed **pi**. Future harnesses, engines or minimal ReAct agents must follow the same [Eyot integration contract](runtime-integration.md); pi is the first adapter, not the public protocol definition.
 
 ### 1.3 What Eyot is / is not
 
@@ -59,7 +61,7 @@ Inherited from `nodeskclaw`, rebuilt lighter and vision-first. **Inner** loop en
 |---|---|
 | Multi-agent **control plane** that harnesses role-harnesses | Generic chatbot / Copilot clone |
 | Each 后裔 ≈ a role-specialized harness (loop engineering in-pod) | Equating Eyot’s outer studio with senpi CLI |
-| Per-后裔 **pi** sandbox (React optional) | Equating “pi runtime” with “Senpi CLI” |
+| Per-后裔 role harness behind a neutral integration contract; currently **pi** | Equating “pi runtime” with “Senpi CLI” |
 | Persistent Entity memory + capability write-back | Stateless prompt playground |
 | Near-neighbor Passage + glow live-status | Flat group-chat bus |
 | K8s-native Instance deploy (orbstack for live test) | Desktop-only toy runtime |
@@ -138,7 +140,9 @@ Two layers — never conflate (locked 2026-07-30):
 | Layer | Peer / driver | Eyot role |
 |---|---|---|
 | **Outer: Eyot** (harness for harnesses) | — | Portal + Passage + CentralHub + deploy + observability; `HarnessSupervisor` is outer loop registry, not a second senpi |
-| **Inner: 后裔** (role harness) | Loop engineering class of senpi · oh-my-openagent (in-pod, per 始祖). Driver: **pi** (sandboxed; preferred). React optional | Each Instance is a role-shaped harness entry; overlay → AgentConfig → pi |
+| **Inner: 后裔** (role harness) | Loop engineering class of senpi · oh-my-openagent (in-pod, per 始祖). Current driver: customized sandboxed **pi** | Instance follows the Eyot contract; the pi adapter maps overlays to AgentConfig and native execution |
+
+G06 remains open: the neutral envelope exists, but control receipts and execution feedback are not complete. Future adapters obey the same delivery, control and reporting semantics; see [integration constraints and acceptance](runtime-integration.md).
 
 | Mechanism | Status |
 |---|---|
@@ -215,7 +219,7 @@ Authoritative detail: `audit-product-design.md`. This section is orientation onl
 - Membership exclusive-FK (user XOR instance); Passage M↔M only.
 - Memory append-only (no `updated_at`).
 - Auth: `require_permission(user, can_*, org/ns/ws ids)` — UserGene atoms on contracts, not static roles.
-- Entity overlays serialize toward **pi AgentConfig**. Boulder stays on the control plane; no workflow-gene.
+- Entity overlays express domain configuration; the current adapter serializes it toward **pi AgentConfig**. Native runtime formats stay inside adapters. Outer policy and inner execution follow the [integration contract](runtime-integration.md); no workflow-gene.
 
 Default live shape:
 
@@ -330,5 +334,6 @@ See [`README.md`](README.md) in this folder.
 | 2026-08-27 | Record 外接后裔运行时 as a far direction |
 | 2026-09-01 | Living `docs/` aligned to v5 names + 0.5.x; Chinese glossary added |
 | 2026-09-02 | Eyot = harness for harnesses; each 后裔 is a role-shaped harness entry. Far-term ticket entry: 中枢搭网、小脑收口. Do not equate outer studio with senpi |
+| 2026-10-26 | G06 uses an Eyot-owned neutral integration contract for messages, controls, receipts and execution reporting. Customized pi is the first adapter; other harnesses/engines and minimal ReAct agents must obey the same rules |
 
 *Next update trigger: user opens a 0.5.N hardening proposal, or Composer multimodal is explicitly ungated.*

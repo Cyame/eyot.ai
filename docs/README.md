@@ -9,6 +9,7 @@
 | **中文术语（给人读）** | [`terminology.zh.md`](terminology.zh.md) |
 | **中文产品设计（给人读）** | [`design.zh.md`](design.zh.md) |
 | **中文架构（对照实现）** | [`architecture.zh.md`](architecture.zh.md) |
+| **后裔统一接入契约（G06 设计约束）** | [`runtime-integration.md`](runtime-integration.md) |
 | 英文术语（代码 / agent） | [`terminology.md`](terminology.md) |
 | 代码名 ↔ 界面名对照 | [`metaphor-name-table.md`](metaphor-name-table.md) |
 | 系统蓝图 + 当前程序 | [`roadmap.md`](roadmap.md) |

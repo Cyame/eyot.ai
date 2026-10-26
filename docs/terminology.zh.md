@@ -161,7 +161,9 @@
 Portal、组网、兽道投递、信号塔、部署、可观测。调度的是一只只角色 harness。
 
 **内层：后裔（角色 harness）**  
-每个后裔是一个 harness agent 入口，循环工程装在 pod 里并按始祖特化。驱动循环的 runtime 首选 **pi**（React runtime 可选项）。不是 Senpi CLI。Senpi / oh-my-openagent 是「单只 harness」那一层的同类，不是 Eyot 外层。
+每个后裔是一个 harness agent 入口，循环工程装在 pod 里并按始祖特化。当前驱动以不同定制化的沙箱 **pi** 为基础。Senpi / oh-my-openagent 是「单只 harness」那一层的同类，pi 不称为 Senpi CLI。
+
+**后裔接入契约**是 Eyot 统一定义的消息、投递、控制、回执和执行上报规则。**后裔接入适配**把这些规则映射到绑定的 harness/engine；pi Host 是首个实现，未来其它 harness、engine 或最小 ReAct 自研 agent 也遵守同一契约。完整约束见 [`runtime-integration.md`](runtime-integration.md)。
 
 当前线上是 **托管运行时**：Eyot 创生并管这个 runtime。远期可以 **外接** 已经在本机或远程跑着的 runtime，绑到既有后裔上。无论哪种，同一个后裔生命周期内不热切换；外接也不会自动给你本机目录，目录要单独授权、挂载或走文件桥。
 

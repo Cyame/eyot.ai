@@ -6,6 +6,8 @@
 >
 > 审查范围：`eyot-backend/app/`、`eyot-instance-host/`、`eyot-artifacts/`。这是静态源码审查，未验证 orbstack 现场行为。
 
+2026-10-26 设计补充：S3 对应审计 G06，后续按[后裔统一接入契约](runtime-integration.md)补足。S2–S4、S7 等执行链路也遵守同一边界：当前 pi 是首个适配，公共消息、控制回执及上报不绑定 pi。本文旧源码发现保留；优先级、显式延期和开工范围以[2026-10-24 审计](audits/2026-10-24-design-spec-implementation.md)及用户 proposal 为准。
+
 ## 判定口径
 
 - **明确 Stub**：用户路径可调用，但返回固定文案、只写状态或明确跳过真实动作。
@@ -42,7 +44,7 @@
 - **当前行为**：API 修改 `InstanceLoopState` 并记录事件；恢复会启动后端 Python runtime task。Tunnel 定义了通用 control frame，Host 当前只实现 `interrupt` 到 `pi.kill()` 的映射。
 - **实际缺口**：控制面状态与真实 pi Host 没有完整贯通；Host 没有处理 `pause` / `resume`，且 `send_control()` 当前没有找到生产调用方。
 - **源码依据**：控制状态 [`harness_supervisor.py:150`](../eyot-backend/app/core/harness_supervisor.py#L150)、API resume [`harness.py:128`](../eyot-backend/app/api/v1/harness.py#L128)、Tunnel 发送接口 [`tunnel_hub.py:104`](../eyot-backend/app/services/tunnel/tunnel_hub.py#L104)、Host 控制处理 [`chat-bridge.ts:76`](../eyot-instance-host/src/chat-bridge.ts#L76)。
-- **补全验收**：API 返回成功后，真实 Host 能收到并执行对应控制；暂停不会继续产生 turn；恢复会恢复或重新启动正确的 Host；中断后进程、loop state、审计事件三者一致。
+- **补全验收**：公共契约区分 requested/accepted/applied/failed，只有实际生效才确认 applied；真实 pi Host 的 pause/resume/interrupt 与模型、工具行为一致，恢复仍使用同一权威执行者；独立于 pi 的测试执行者遵守同一控制与回执契约。详见[统一接入验收](runtime-integration.md#6-后续补缺口的门禁)。
 - **状态**：未补全
 
 ### S4：Boulder 自动续跑只有事件和计时，没有恢复执行

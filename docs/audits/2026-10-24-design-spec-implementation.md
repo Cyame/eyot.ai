@@ -4,6 +4,8 @@
 
 后续复验：2026-10-25 的 `0.5.5.dev1` 已关闭 G01–G04，见[边界固化验收](2026-10-25-boundary-hardening.md)。下文保留审计时的发现与依据；G05–G21 继续按原条目跟踪。
 
+设计补充（2026-10-26）：用户确认接入层须遵守[后裔统一接入契约](../runtime-integration.md)。定制 pi Host 是当前实现与验收基础；公共消息、控制回执和执行上报面向所有后续 harness/engine，包括自研 ReAct agent。该约束适用于 G06 及 G05–G12 关联补足；下文的 pi 源码发现不变，未据此关闭任何缺口。
+
 **Eyot 已有较完整的领域模型和操作界面，主要缺口集中在租户边界、真实运行体的输入与控制、经验回流，以及故障后的状态一致性。** 当前材料中的“已交付”“功能闭环”需要附上更细的限定：目录 CRUD、入队和事件落库已经存在，但它们不能证明 pi 实际收到任务、应用能力、执行控制或留下可复用记忆。
 
 建议先处理 G01–G04 的权限和文件边界，再以真实 pi 执行为验收基础推进现有“中枢 → gene → 协作”固化程序。多模态、外接运行时、工单入口继续按既有门禁排队。本报告不打开新版本号，不更改已签核的产品范围。
@@ -118,13 +120,15 @@ DB 队列、三态、poll/ACK 和内部 Hub/topology/report API 已存在。当�
 
 关闭标准：`notify` 不唤醒；`soft_inject` 在 pi 工具结果配对完成后应用；`wake` 能启动正确运行体；模型的下一轮行为能证明看见载荷；成功后才 ACK。至少跑一次真实后裔读写粮仓、查询邻居、结构化上报。
 
-### G06 P0 控制状态与真实 pi 执行未贯通
+### G06 P0 控制状态与真实执行未贯通（当前实现：pi Host）
 
 pause/resume/interrupt 修改数据库和事件；resume 启动后端 Python checkpoint loop。`TunnelHub.send_control` 只有定义，没有生产调用方；Host 只处理 interrupt 到 `pi.kill()`，没有 pause/resume。熔断器发出事件，也没有可靠的实际 pi 停止与回执链。
 
 依据：[控制 API](../../eyot-backend/app/api/v1/harness.py#L128)、[Supervisor](../../eyot-backend/app/core/harness_supervisor.py#L150)、[控制下行](../../eyot-backend/app/services/tunnel/tunnel_hub.py#L104)、[Host 控制](../../eyot-instance-host/src/chat-bridge.ts#L81)、[熔断](../../eyot-backend/app/core/harness_breakers.py#L41)。对应 S3。
 
 关闭标准：命令区分 requested/accepted/applied/failed；实际运行中 pause、resume、interrupt、熔断均可验证，控制成功后模型和工具行为符合状态；不得在同一 Instance 上同时启动另一条 Python 执行回路。
+
+设计约束与追加验收（2026-10-26）：先定义 Eyot 中立的控制、回执、执行状态、用量及 checkpoint 契约，再实现 pi 映射。公共接口不能要求接入方模拟 pi RPC、事件或 session 格式；不支持的操作明确失败，不能无操作后报 applied。pause/resume 安全点、唯一执行者、请求关联、超时/断线与旧部署回执均须有状态规则。用独立于 pi 的最小测试执行者验证同一契约，并保留真实 pi 的执行验收；测试 fixture 不等于第二种生产 runtime 已接入。详见[接入契约 §4–§6](../runtime-integration.md#4-g06控制请求与执行事实分开)。G06 仍开放。
 
 ### G07 P1 pi 主路径缺少血脉记忆回路
 
@@ -281,7 +285,7 @@ README、roadmap 和固化程序仍称 `0.5.3.dev1`、第一张 proposal 未打�
 | 始祖基因继承 | 架构声称 Entity-only，读取代码存在实时继承，gene refs 又有另一条路径 | 在 G13 先锁一致语义；不能只改一段聚合代码 |
 | Workspace clone 拓扑 | 早期总设计容易读成复制全部座位；H5 明确人类诱导子图 | 按 H5 解释；无 Instance clone 是正确实现 |
 | Composer 富文本 | 基础 Markdown 渲染已存在，多模态与编辑器未交付 | 更新“已有/待做”的范围；保持多模态门禁 |
-| 内外 harness | 当前产品文档将角色循环放在后裔内；AGENTS 部分旧文字仍称 Workspace 对标 senpi | 统一为外层 Eyot 组网、内层角色 harness、pi 为驱动；据此补 G05–G07 的执行端契约 |
+| 内外 harness | 当前产品文档将角色循环放在后裔内；AGENTS 部分旧文字仍称 Workspace 对标 senpi | 外层 Eyot 组网、内层角色 harness；pi 是当前首个驱动适配。2026-10-26 明确统一接入契约，据此补 G05–G07，后续 harness/engine 遵守同一语义 |
 | Voice、外接运行时、工单入口、Session engine v2 | 明确远期 | 保留设计约束，不作为当前缺陷补全 |
 | file-touch、邀请、配额、OTel、备份、S3 | 延后或需独立 proposal | 按真实使用需求排队，不照搬 nodeskclaw 全平台 |
 | 节点频道、Workspace 广播、subagent 拓扑节点、Instance clone | 已拒绝 | 不加入开发清单 |
@@ -294,13 +298,13 @@ README、roadmap 和固化程序仍称 `0.5.3.dev1`、第一张 proposal 未打�
 |---|---|---|
 | 资源和调用身份 | 每个 endpoint 的可见性、所需原子、资源祖先、system 例外、内部实例身份 | G01–G04 |
 | 有效配置 | 始祖默认如何成为血脉绑定，如何移除继承项；cap/gene/knowledge 的版本与指纹 | G12–G16 |
-| 执行与控制 | 一个 Instance 的唯一执行者；基础设施、Host、loop、turn 各状态含义；控制何时算成功 | G05–G09、G11 |
+| 执行与控制 | runtime 中立的公共接口与各 adapter 映射；一个 Instance 的唯一执行者；基础设施、Host、loop、turn 各状态含义；控制何时算成功 | G05–G09、G11；见[统一接入契约](../runtime-integration.md) |
 | 投递 | 三态转换、唯一执行入口、队列租约、ACK 含义、幂等、重试和过期 | G05、G08、G10 |
 | 经验提交 | 什么经验入 Memory、何时写回、如何读回、跨生境并发如何处理 | G07、G15 |
 | 文件和生命周期 | 粮仓真源、写入原子性、索引刷新；删除、凭据撤销、存储保留和孤儿回收 | G02、G11、G17 |
 | 完成与失败 | 会议/调度的派发与业务结果如何关联；中断和重启后谁负责收尾 | G09、G18 |
 
-每份契约保持短小，列出正常路径、失败路径和可执行验收。先选定现有 pi Host 的实现路径；不预建第二套 runtime 框架，也不引入广播总线。
+每份契约保持短小，列出正常路径、失败路径和可执行验收。先冻结符合 Eyot 消息规则的统一接入契约，以现有 pi Host 完成首个适配和真实验收；公共接口不得绑定 pi。不预建通用 runtime 插件框架，也不引入广播总线。
 
 ## 6 建议的开发推进顺序
 
@@ -309,7 +313,7 @@ README、roadmap 和固化程序仍称 `0.5.3.dev1`、第一张 proposal 未打�
 | 顺序 | 工作包 | 交付范围 | 退出条件 |
 |---|---|---|---|
 | A | 修复访问和存储边界 | G01–G04；补统一授权、调用实例身份、目录约束和 Provider 归属 | 双大陆负例矩阵通过；越权请求无副作用；现有正常路径回归通过 |
-| B | 贯通中枢与真实运行体 | G05–G11、G19；选定 pi Host 为生产执行入口，补控制、反馈、记忆和最小恢复 | 一只真实后裔能接任务、用工具、留经验、暂停恢复、断线失败；UI 状态与执行事实一致 |
+| B | 贯通中枢与真实运行体 | G05–G11、G19；先定义中立接入契约，以 pi Host 为首个生产适配，补控制、反馈、记忆和最小恢复 | 真实后裔接任务、用工具、留经验、暂停恢复、断线失败；UI 与执行事实一致；pi 独立的测试执行者通过同一公共契约 |
 | C | 固化 gene 与学习 | G12–G16；统一有效配置，先跑通一个 skill 的完整生命周期 | 原子能力和基因打包等价；重启应用有版本确认；两条学习链和 clone 不丢资产、不回源越权 |
 | D | 固化协作与调度 | 验证 B 的队列机制，再完成 G18 和两只真实后裔协作 | 兽道门、三态、安全点、结构化结果、调度失败恢复均有真实执行证据 |
 | E | 固化生命周期与交付 | G17、G20，按收益处理 G21 | 删除和孤儿回收可重试；CI 阻断回归；文档与部署可追溯到同一版本 |
