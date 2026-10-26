@@ -17,7 +17,9 @@ export interface TunnelClientOptions {
   instanceId: string;
   proxyToken: string;
   onMessage: TunnelHandler;
-  onAuthOk?: () => void;
+  onAuthOk?: (payload: Record<string, unknown>) => void | Promise<void>;
+  authPayload?: Record<string, unknown>;
+  onDisconnect?: () => void;
   onAuthError?: (reason: string) => void;
   log?: (msg: string, ...args: unknown[]) => void;
 }
@@ -66,6 +68,8 @@ export class TunnelClient {
     return this.ws?.readyState === WebSocket.OPEN;
   }
 
+  reconnect(): void { this.ws?.close(4000, "runtime_reconcile"); }
+
   private connect(): void {
     if (this.stopped) return;
     const url = deriveTunnelUrl(this.opts.apiUrl, this.opts.tunnelUrlOverride);
@@ -80,6 +84,7 @@ export class TunnelClient {
       const auth = makeMessage("auth", {
         instance_id: this.opts.instanceId,
         proxy_token: this.opts.proxyToken,
+        ...this.opts.authPayload,
       });
       ws.send(JSON.stringify(auth));
       this.log("auth sent");
@@ -93,6 +98,7 @@ export class TunnelClient {
       agent.destroy();
       this.log("closed", code, reason.toString());
       this.ws = null;
+      this.opts.onDisconnect?.();
       this.scheduleReconnect();
     });
 
@@ -112,7 +118,8 @@ export class TunnelClient {
 
     if (msg.type === "auth.ok") {
       this.log("auth.ok");
-      this.opts.onAuthOk?.();
+      try { await this.opts.onAuthOk?.(msg.payload); }
+      catch (error) { this.log("initialization failed", safeDiagnostic(String(error))); this.reconnect(); }
       return;
     }
     if (msg.type === "auth.error") {

@@ -14,6 +14,7 @@ export interface PiRpcOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   extraArgs?: string[];
+  persistentSession?: boolean;
   log?: (msg: string, ...args: unknown[]) => void;
 }
 
@@ -25,6 +26,8 @@ export class PiRpc extends EventEmitter {
   private readonly opts: PiRpcOptions;
   private readonly log: (msg: string, ...args: unknown[]) => void;
   private started = false;
+  private groupId: number | undefined;
+  private pending = new Map<string, { resolve: (v: PiEvent) => void; reject: (e: Error) => void }>();
 
   constructor(opts: PiRpcOptions = {}) {
     super();
@@ -39,7 +42,8 @@ export class PiRpc extends EventEmitter {
     materializeProvider(environment);
     this.started = true;
     const bin = this.opts.piBin ?? process.env.PI_BIN ?? "pi";
-    const args = ["--mode", "rpc", "--no-session", ...(this.opts.extraArgs ?? [])];
+    const args = ["--mode", "rpc", ...(this.opts.persistentSession ? [] : ["--no-session"]),
+      ...(this.opts.extraArgs ?? [])];
     const model = environment.PI_MODEL?.trim();
     if (model) {
       args.push("--model", model);
@@ -54,7 +58,9 @@ export class PiRpc extends EventEmitter {
       cwd: this.opts.cwd,
       env: environment,
       stdio: ["pipe", "pipe", "pipe"],
+      detached: true,
     });
+    this.groupId = this.child.pid;
 
     this.child.stdout.on("data", (chunk: Buffer) => {
       this.buffer += chunk.toString("utf8");
@@ -73,6 +79,8 @@ export class PiRpc extends EventEmitter {
       this.log("exit", code, signal);
       this.child = null;
       this.started = false;
+      for (const waiting of this.pending.values()) waiting.reject(new Error("runtime.engine_exited"));
+      this.pending.clear();
       this.emit("exit", code, signal);
     });
     this.child.on("error", (err) => {
@@ -91,6 +99,12 @@ export class PiRpc extends EventEmitter {
       if (!line.trim()) continue;
       try {
         const evt = JSON.parse(line) as PiEvent;
+        if (evt.type === "response" && typeof evt.id === "string") {
+          const waiting = this.pending.get(evt.id);
+          this.pending.delete(evt.id);
+          if (evt.success) waiting?.resolve(evt);
+          else waiting?.reject(new Error(safeDiagnostic(String(evt.error || "runtime.command_rejected"), this.environment)));
+        }
         this.emit("event", sanitizeEvent(evt, this.environment));
       } catch (err) {
         this.log("bad jsonl", safeDiagnostic(String(err)));
@@ -102,6 +116,18 @@ export class PiRpc extends EventEmitter {
     if (!this.child?.stdin.writable) return false;
     this.child.stdin.write(`${JSON.stringify(cmd)}\n`);
     return true;
+  }
+
+  request(cmd: Record<string, unknown>, timeoutMs = 10000): Promise<PiEvent> {
+    const id = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => { this.pending.delete(id); reject(new Error("runtime.command_timeout")); }, timeoutMs);
+      this.pending.set(id, { resolve: value => { clearTimeout(timeout); resolve(value); },
+        reject: error => { clearTimeout(timeout); reject(error); } });
+      if (!this.send({ ...cmd, id })) {
+        this.pending.delete(id); clearTimeout(timeout); reject(new Error("runtime.engine_unavailable"));
+      }
+    });
   }
 
   prompt(message: string, id?: string): boolean {
@@ -119,12 +145,27 @@ export class PiRpc extends EventEmitter {
   kill(): void {
     if (!this.child) return;
     try {
-      this.child.kill("SIGTERM");
+      if (this.groupId) process.kill(-this.groupId, "SIGTERM");
     } catch {
       /* ignore */
     }
     this.child = null;
     this.started = false;
+  }
+
+  async stopGroup(): Promise<void> {
+    this.abort();
+    const group = this.groupId;
+    if (!group) return;
+    const alive = () => { try { process.kill(-group, 0); return true; } catch { return false; } };
+    for (const signal of [null, "SIGTERM", "SIGKILL"] as const) {
+      if (!alive()) break;
+      if (signal) { try { process.kill(-group, signal); } catch { /* already gone */ } }
+      const until = Date.now() + (signal === "SIGKILL" ? 2000 : 5000);
+      while (alive() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    if (alive()) throw new Error("runtime.stop_unconfirmed");
+    this.groupId = undefined;
   }
 
   get running(): boolean {

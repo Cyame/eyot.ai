@@ -69,8 +69,9 @@ async def pending_controls(db: AsyncSession, instance_id: str, owner_epoch: int)
     outgoing = []
     for row in rows:
         if row.expires_at <= now:
-            row.status = "failed"
-            row.error_code = "runtime.control_timeout"
+            if row.status == "requested":
+                row.status = "failed"
+            row.error_code = "runtime.control_unconfirmed"
             continue
         if row.delivered_at and (now - row.delivered_at).total_seconds() < 5:
             continue
@@ -93,7 +94,7 @@ async def control_receipt(db: AsyncSession, state: InstanceLoopState, request_id
         raise conflict("control_unknown", "Control does not belong to the current executor")
     if row.status == "applied":
         return row
-    if row.status == "failed" or row.expires_at <= utcnow():
+    if row.status == "failed" or (row.status == "requested" and row.expires_at <= utcnow()):
         raise conflict("control_expired", "Control is expired or superseded")
     now = utcnow()
     if kind == "control.accepted":
@@ -107,6 +108,7 @@ async def control_receipt(db: AsyncSession, state: InstanceLoopState, request_id
         row.status = "applied"
         row.applied_at = now
         row.confirmed = True
+        row.error_code = None
         row.result = {**row.result, **data}
         run = await active_execution(db, state.instance_id)
         if row.execution_id and (not run or run.id != row.execution_id):

@@ -92,7 +92,9 @@ async def reconcile(db) -> None:
         RuntimeControlRequest.deleted_at.is_(None),
     )):
         await lock_state(db, row.instance_id)
-        row.status, row.error_code = "failed", "runtime.control_unconfirmed"
+        if row.status == "requested":
+            row.status = "failed"
+        row.error_code = "runtime.control_unconfirmed"
     for run in await db.scalars(select(InstanceExecution).where(
         InstanceExecution.status == "queued", InstanceExecution.deleted_at.is_(None),
     )):

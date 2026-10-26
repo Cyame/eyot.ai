@@ -72,7 +72,10 @@ async def test_accepted_control_timeout_stays_unconfirmed(session, instance_fact
     row.expires_at = utcnow() - timedelta(seconds=1)
     await session.flush()
     assert await pending_controls(session, inst.id, state.owner_epoch) == []
-    assert row.status == 'failed' and not row.confirmed and run.status == 'running'
+    assert row.status == 'accepted' and not row.confirmed and run.status == 'running'
+    assert row.error_code == 'runtime.control_unconfirmed'
+    await control_receipt(session, state, row.id, 'control.applied', {})
+    assert row.confirmed and row.error_code is None and run.status == 'paused'
 
 
 @pytest.mark.asyncio

@@ -43,3 +43,13 @@ pi events redact managed credentials. pi remains pinned to **0.83.0**.
 and authenticated proxies: four model protocols, HTTP/HTTPS, ALL_PROXY,
 NO_PROXY, disabled ambient proxy, TLS errors, and proxy errors without direct
 fallback. These tests do not call external paid models.
+
+## Execution contract v2
+
+The Host implements Eyot's runtime-neutral `ExecutorAdapter` contract. pi 0.83.0 is the first adapter; an independent executor tests the same delivery, lease, receipt and output contract. Native RPC and extension hooks stay inside the adapter.
+
+Inputs are fsync-journaled on the Instance PVC. Acceptance and native context application have distinct receipts. Shared execution IDs keep concurrent input receipts separate while producing one response. Native context/provider and complete tool-batch boundaries provide pause barriers and immutable checkpoints. Interruption aborts, then terminates the owned process group with a bounded kill fallback. Unknown tool effects are never automatically replayed.
+
+Managed tools expose authenticated hub reads/writes, topology, reports, paginated Entity Memory and Boulder todos. `/healthz` measures process liveness; `/readyz` requires a loaded native model, managed extension and current authenticated execution lease. Paused instances remain ready. No readiness check calls a paid provider.
+
+The platform commits events before acknowledging them. The Host replays its outbox until acknowledged; stable IDs deduplicate output. A lease watchdog fences its executor when ownership cannot be renewed. Recovery references are private to the adapter and checksum-verified.
