@@ -117,3 +117,35 @@ async def test_competing_transactions_share_one_execution(session, instance_fact
 
     ids = await asyncio.gather(submit(), submit())
     assert ids[0] == ids[1]
+
+
+@pytest.mark.asyncio
+async def test_status_first_read_and_owner_claim_share_creation_mutex(session, instance_factory, db_url):
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.api.v1.harness import _ensure_loop_state
+
+    inst = await instance_factory()
+    await session.commit()
+    engine = create_async_engine(db_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def status():
+        async with factory() as db:
+            row = await _ensure_loop_state(inst.id, db)
+            await db.commit()
+            return row.id
+
+    async def claim():
+        async with factory() as db:
+            row = await claim_owner(db, inst.id, str(uuid4()), ['interrupt'])
+            await db.commit()
+            return row.id
+
+    try:
+        results = await asyncio.gather(status(), claim(), status())
+        assert len(set(results)) == 1
+    finally:
+        await engine.dispose()

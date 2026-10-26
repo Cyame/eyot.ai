@@ -74,22 +74,10 @@ def _to_status_payload(state: InstanceLoopState) -> dict:
 
 
 async def _ensure_loop_state(instance_id: str, db) -> InstanceLoopState:
-    """Lazy-create an active loop state when an instance has no row."""
-    from sqlalchemy import select  # local import keeps top-level tight
+    """Use the same Instance mutex as owner claims and execution receipts."""
+    from app.services.execution_store import lock_state
 
-    result = await db.execute(
-        select(InstanceLoopState).where(
-            InstanceLoopState.instance_id == instance_id,
-            InstanceLoopState.deleted_at.is_(None),
-        )
-    )
-    state = result.scalars().first()
-    if state is not None:
-        return state
-    state = InstanceLoopState(instance_id=instance_id)
-    db.add(state)
-    await db.flush()
-    return state
+    return await lock_state(db, instance_id)
 
 
 @router.post("/{instance_id}/interrupt", response_model=InstanceLoopStateOut)
