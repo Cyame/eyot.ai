@@ -128,6 +128,7 @@ async def list_composer_transcript(
         None,
         description="Recipient party: user:<username> | entity:<slug>",
     ),
+    before: str | None = Query(None),
 ) -> dict:
     """Server-persisted Composer transcript (inbound + outbound).
 
@@ -146,7 +147,8 @@ async def list_composer_transcript(
     rows = await list_composer_messages(
         db,
         workspace_id,
-        limit=limit,
+        limit=limit + 1,
+        before=before,
         instance_id=instance_id,
         role=role,
         target_entity=target_entity,
@@ -154,8 +156,12 @@ async def list_composer_transcript(
         speaker=speaker,
         recipient=recipient,
     )
+    from app.services.composer_transcript import message_cursor
+
+    more = len(rows) > limit
+    rows = rows[-limit:]
     items = await enrich_composer_message_items(db, rows)
-    return {"items": items, "total": len(items)}
+    return {"items": items, "total": len(items), "next_cursor": message_cursor(rows[0]) if more else None}
 
 
 @router.get("/workspaces/{workspace_id}/composer/stream")
@@ -167,8 +173,30 @@ async def composer_stream(
     current_user: CurrentUserDep = None,
 ):
     """SSE token stream for one Composer turn (Tunnel-shaped frames)."""
-    _ = db
-    _ = current_user
+    from app.core.config import settings
+
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.models.execution import InstanceExecution
+        from app.services.runtime_stream import durable_stream, parse_cursor, read_events, stream_input
+
+        item = await stream_input(db, workspace_id, turn_id)
+        cursor_run, sequence = parse_cursor(request.headers.get("Last-Event-ID"))
+        if item.execution_id:
+            run = await db.get(InstanceExecution, item.execution_id)
+            if cursor_run and cursor_run != run.id:
+                from app.services.execution_store import conflict
+
+                raise conflict("cursor_invalid", "Cursor belongs to another execution")
+            await read_events(db, run, sequence)
+        elif cursor_run:
+            from app.services.execution_store import conflict
+
+            raise conflict("cursor_invalid", "Unbound input cannot have an execution cursor")
+        await db.rollback()
+        return StreamingResponse(durable_stream(workspace_id, turn_id, request, current_user.user_id,
+                                                cursor_run, sequence, current_user.token),
+                                 media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
     state = get_turn(turn_id)
     if state is None or state.workspace_id != workspace_id:
         raise NotFoundError(

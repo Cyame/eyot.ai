@@ -205,6 +205,10 @@ async def input_receipt(db: AsyncSession, instance_id: str, owner_epoch: int,
         await _fail_input(db, row, error_code or "runtime.input_failed")
     else:
         raise conflict("receipt_invalid", "Unknown input receipt")
+    for message in await db.scalars(select(ComposerMessage).where(
+        ComposerMessage.input_id == row.id, ComposerMessage.role == "user", ComposerMessage.deleted_at.is_(None),
+    )):
+        message.status = status
     await db.flush()
     return row
 

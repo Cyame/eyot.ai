@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.composer_message import ComposerMessage
 from app.models.workspace import Workspace
 
 logger = logging.getLogger(__name__)
+
+
+def message_cursor(row) -> str:
+    return base64.urlsafe_b64encode(json.dumps([row.created_at.isoformat(), row.id]).encode()).decode()
 
 
 def _user_display_label(*, nickname: str | None, username: str) -> str:
@@ -114,6 +121,7 @@ async def list_composer_messages(
     author_username: str | None = None,
     speaker: str | None = None,
     recipient: str | None = None,
+    before: str | None = None,
 ) -> list[ComposerMessage]:
     from app.models.user import User
 
@@ -121,6 +129,15 @@ async def list_composer_messages(
         ComposerMessage.workspace_id == workspace_id,
         ComposerMessage.deleted_at.is_(None),
     ]
+    if before:
+        from app.services.execution_store import conflict
+
+        try:
+            stamp, row_id = json.loads(base64.urlsafe_b64decode(before))
+            clauses.append(tuple_(ComposerMessage.created_at, ComposerMessage.id)
+                           < (datetime.fromisoformat(stamp), row_id))
+        except (ValueError, TypeError) as exc:
+            raise conflict("cursor_invalid", "Transcript cursor is invalid") from exc
     if instance_id:
         clauses.append(ComposerMessage.instance_id == instance_id)
 
@@ -205,11 +222,11 @@ async def list_composer_messages(
         await session.execute(
             select(ComposerMessage)
             .where(*clauses)
-            .order_by(ComposerMessage.created_at.asc())
-            .limit(min(limit, 500))
+            .order_by(ComposerMessage.created_at.desc(), ComposerMessage.id.desc())
+            .limit(min(limit, 501))
         )
     ).scalars().all()
-    return list(rows)
+    return list(reversed(rows))
 
 
 async def enrich_composer_message_items(
@@ -315,6 +332,8 @@ async def enrich_composer_message_items(
                 "target_entity_name": target_name,
                 "instance_id": row.instance_id,
                 "turn_id": row.turn_id,
+                "execution_id": row.execution_id,
+                "input_id": row.input_id,
                 "status": row.status,
                 "author_user_id": row.author_user_id,
                 "author_username": author_username,

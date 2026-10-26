@@ -622,7 +622,26 @@
       "toolRunning": "Running",
       "toolDone": "Done",
       "toolFailed": "Failed"
-    }
+    },
+    "runtime": {
+      "queued": "Queued",
+      "running": "Running",
+      "responding": "Running",
+      "paused": "Paused",
+      "recovering": "Recovering",
+      "finalizing": "Finalizing",
+      "completed": "Completed",
+      "blocked": "Blocked",
+      "failed": "Failed",
+      "interrupted": "Interrupted",
+      "accepted": "Accepted",
+      "applied": "Applied"
+    },
+    "loadEarlier": "Load earlier messages",
+    "streamExpired": "Event history expired; showing the saved result",
+    "controlApplied": "Control application confirmed",
+    "controlUnconfirmed": "Control result unconfirmed",
+    "controlPending": "Waiting for executor confirmation"
   },
   "debug": {
     "title": "Debug",
@@ -1093,6 +1112,15 @@
     },
     "organization_provider": {
       "value_required": "Required provider settings cannot be null"
+    },
+    "runtime": {
+      "input_expired": "Input expired",
+      "delivery_exhausted": "Delivery retries exhausted",
+      "provider_failed": "Provider request failed",
+      "report_missing": "Execution did not submit a valid report",
+      "recovery_unsafe": "Safe recovery is unavailable; review existing results before retrying",
+      "interrupted": "Execution interrupted",
+      "passage_revoked": "Passage revoked; input was not delivered"
     }
   },
   "onboarding": {

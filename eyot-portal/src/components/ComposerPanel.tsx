@@ -40,10 +40,19 @@ type DeliveryItem = {
   readonly turn_id: string | null;
 };
 
+type ControlReceipt = {
+  readonly control_request_id: string;
+  readonly instance_id: string;
+  readonly control_status: string;
+  readonly confirmed: boolean;
+  readonly error_code?: string | null;
+};
+
 type DirectiveResultRow = {
   readonly target_entity: string | null;
   readonly cmd: string | null;
   readonly delivery: readonly DeliveryItem[];
+  readonly control?: ControlReceipt;
 };
 
 type MessageSendResult = {
@@ -69,6 +78,7 @@ function directiveDisplayText(target: string | null, turn: Turn | null, fallback
 export default function ComposerPanel({ workspaceId, compact = false }: ComposerPanelProps) {
   const { t } = useTranslation();
   const token = useSessionStore((s) => s.token);
+  const organizationId = useSessionStore((s) => s.currentOrgId);
   const currentUsername = useSessionStore((s) => s.user?.username ?? null);
   const currentNickname = useSessionStore((s) => s.user?.nickname ?? null);
   // Human label: nickname → username (aligned with Lost One display_name → slug).
@@ -86,6 +96,7 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
   const [sendError, setSendError] = useState<string | null>(null);
   const [deliveryRows, setDeliveryRows] = useState<readonly DirectiveResultRow[]>([]);
   const [lanes, setLanes] = useState<StreamLane[]>([]);
+  const [controls, setControls] = useState<ControlReceipt[]>([]);
   const [transcript, setTranscript] = useState<TranscriptMessage[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cmdMenuOpen, setCmdMenuOpen] = useState(false);
@@ -101,9 +112,9 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
   const [introduceError, setIntroduceError] = useState<string | null>(null);
   const [mentionRefreshKey, setMentionRefreshKey] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const streamsRef = useRef(new Map<string, AbortController>());
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
-  const streamFiltersRef = useRef<Map<string, AgentThinkingStreamFilter>>(new Map());
   const commandHistory = useComposerCommandHistory(workspaceId);
 
   const entityLabel = useCallback(
@@ -126,7 +137,8 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
       const path = `/workspaces/${encodeURIComponent(workspaceId)}/composer/messages${
         qs ? `?${qs}` : ''
       }`;
-      const res = await api<{ items: TranscriptMessage[] }>(path);
+      const res = await api<{ items: TranscriptMessage[]; next_cursor?: string | null }>(path);
+      setHistoryCursor(res.next_cursor ?? null);
       return res.items;
     } catch {
       return [];
@@ -148,6 +160,178 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
   useEffect(() => {
     void reloadTranscript('replace');
   }, [reloadTranscript]);
+
+  const subscribeTurn = useCallback(
+    async (turnId: string, target: string, targetName?: string) => {
+      if (streamsRef.current.has(turnId)) return;
+      const controller = new AbortController();
+      streamsRef.current.set(turnId, controller);
+      const filter = new AgentThinkingStreamFilter();
+      let raw = '';
+      let lane: StreamLane = {
+        turnId,
+        target,
+        targetName,
+        recipientUsername: currentUsername,
+        recipientDisplayName: currentDisplayName,
+        status: 'responding',
+        runtimeStatus: 'queued',
+        text: '',
+        thinking: '',
+        activities: [],
+      };
+      setLanes((prev) => [...prev.filter((item) => item.turnId !== turnId), lane]);
+      try {
+        await streamComposerTurn(
+          workspaceId,
+          turnId,
+          token,
+          (frame) => {
+            if (frame.execution_id)
+              lane = {
+                ...lane,
+                executionId: frame.execution_id,
+                rootTurnId: frame.root_turn_id ?? frame.turn_id ?? lane.rootTurnId,
+              };
+            if (frame.sequence !== undefined) lane = { ...lane, sequence: frame.sequence };
+            if (frame.type === 'composer.turn.status') {
+              lane = { ...lane, runtimeStatus: frame.status, inputStatus: frame.input_status };
+              if (lane.rootTurnId && lane.rootTurnId !== turnId) {
+                setTranscript((prev) =>
+                  prev.filter((message) => message.id !== `local-assistant-${turnId}`),
+                );
+              }
+            } else if (frame.type === 'chat.response.chunk' && frame.token) {
+              raw += frame.token;
+              const visible = showThinkingChain
+                ? stripAgentThinkingBlocks(raw)
+                : lane.text + filter.feed(frame.token);
+              lane = {
+                ...lane,
+                status: 'responding',
+                text: visible,
+                thinking: showThinkingChain ? extractThinkingBlocks(raw) : '',
+              };
+            } else if (frame.type === 'chat.response.done') {
+              const finalRaw = frame.text ?? raw;
+              lane = {
+                ...lane,
+                status: 'completed',
+                runtimeStatus: frame.status,
+                text: stripAgentThinkingBlocks(finalRaw) || lane.text + filter.flush(),
+                thinking: extractThinkingBlocks(finalRaw),
+              };
+            } else if (frame.type === 'chat.response.error') {
+              lane = {
+                ...lane,
+                status: 'failed',
+                runtimeStatus: frame.status,
+                error: frame.message_key
+                  ? t(frame.message_key, {
+                      defaultValue: frame.error_code ?? t('composer.streamFailed'),
+                    })
+                  : (frame.message ?? t('composer.streamFailed')),
+              };
+            } else if (frame.type === 'runtime.stream.expired') {
+              lane = {
+                ...lane,
+                text: frame.text ?? lane.text,
+                status: ['completed', 'blocked'].includes(frame.status ?? '')
+                  ? 'completed'
+                  : 'failed',
+                runtimeStatus: frame.status,
+                error: t('composer.streamExpired'),
+              };
+            } else if (frame.type === 'chat.response.activity' && frame.kind) {
+              lane = {
+                ...lane,
+                activities: ingestActivityFrame(lane.activities, {
+                  kind: frame.kind,
+                  status: frame.status ?? 'delta',
+                  tool_name: frame.tool_name,
+                  delta: frame.delta,
+                }),
+              };
+            }
+            const updated = lane;
+            setLanes((prev) => prev.map((item) => (item.turnId === turnId ? updated : item)));
+            if (updated.executionId || updated.text || updated.error) {
+              setTranscript((prev) => upsertAssistantBubble(prev, updated));
+            }
+          },
+          controller.signal,
+        );
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          lane = {
+            ...lane,
+            status: 'failed',
+            error: error instanceof Error ? error.message : t('composer.streamFailed'),
+          };
+          setTranscript((prev) => upsertAssistantBubble(prev, lane));
+        }
+      } finally {
+        streamsRef.current.delete(turnId);
+        if (!controller.signal.aborted) {
+          await reloadTranscript();
+          setLanes((prev) => prev.filter((item) => item.turnId !== turnId));
+        }
+      }
+    },
+    [
+      workspaceId,
+      token,
+      currentUsername,
+      currentDisplayName,
+      showThinkingChain,
+      t,
+      reloadTranscript,
+    ],
+  );
+
+  useEffect(() => {
+    for (const message of transcript) {
+      if (
+        message.turn_id &&
+        [
+          'queued',
+          'accepted',
+          'applied',
+          'responding',
+          'paused',
+          'recovering',
+          'finalizing',
+        ].includes(message.status)
+      ) {
+        void subscribeTurn(
+          message.turn_id,
+          message.target_entity ?? '',
+          message.target_entity_name ?? undefined,
+        );
+      }
+    }
+  }, [transcript, subscribeTurn]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: changing workspace or credentials must cancel all prior subscriptions.
+  useEffect(
+    () => () => {
+      for (const controller of streamsRef.current.values()) controller.abort();
+      streamsRef.current.clear();
+    },
+    [workspaceId, token, organizationId],
+  );
+
+  async function loadEarlier() {
+    if (!historyCursor) return;
+    const params = new URLSearchParams({ before: historyCursor });
+    if (filterSpeaker) params.set('speaker', filterSpeaker);
+    if (filterRecipient) params.set('recipient', filterRecipient);
+    const page = await api<{ items: TranscriptMessage[]; next_cursor: string | null }>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/composer/messages?${params}`,
+    );
+    setHistoryCursor(page.next_cursor);
+    setTranscript((prev) => reconcileTranscript(page.items, prev));
+  }
 
   useEffect(() => {
     const names: Record<string, string> = {};
@@ -312,7 +496,7 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
     // Only hide in-flight assistant rows that are mirrored by live lanes.
     return transcript.filter((msg) => {
       if (msg.role === 'assistant' && msg.turn_id) {
-        if (lanes.some((lane) => lane.turnId === msg.turn_id && lane.status === 'responding')) {
+        if (lanes.some((lane) => (lane.rootTurnId ?? lane.turnId) === msg.turn_id)) {
           return false;
         }
       }
@@ -390,11 +574,6 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
     setSending(true);
     setSendError(null);
     setDeliveryRows([]);
-    abortRef.current?.abort();
-    const ac = new AbortController();
-    abortRef.current = ac;
-    setLanes([]);
-    streamFiltersRef.current.clear();
     const outgoing = text;
     const outgoingTurn = turn;
     try {
@@ -403,6 +582,46 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
         body: JSON.stringify({ turn_text: outgoing, workspace_id: workspaceId }),
       });
       setDeliveryRows(result.results);
+      for (const row of result.results) {
+        if (!row.control) continue;
+        const initial = row.control;
+        setControls((previous) => [...previous, initial]);
+        const controller = new AbortController();
+        const key = `control:${initial.control_request_id}`;
+        streamsRef.current.set(key, controller);
+        void (async () => {
+          try {
+            let receipt = initial;
+            while (
+              ['requested', 'accepted'].includes(receipt.control_status) &&
+              !controller.signal.aborted
+            ) {
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+              if (controller.signal.aborted) return;
+              receipt = await api<ControlReceipt>(
+                `/instances/${initial.instance_id}/control-requests/${initial.control_request_id}`,
+              );
+              const current = receipt;
+              setControls((previous) =>
+                previous.map((item) =>
+                  item.control_request_id === initial.control_request_id ? current : item,
+                ),
+              );
+            }
+          } catch {
+            setControls((previous) =>
+              previous.map((item) =>
+                item.control_request_id === initial.control_request_id
+                  ? { ...item, error_code: 'runtime.control_unconfirmed' }
+                  : item,
+              ),
+            );
+          } finally {
+            streamsRef.current.delete(key);
+          }
+        })();
+      }
+
       commandHistory.commit(outgoing);
       setText('');
 
@@ -445,114 +664,7 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
         await reloadTranscript();
       }
 
-      if (turnIds.length > 0) {
-        setLanes(
-          turnIds.map((item) => ({
-            turnId: item.turnId,
-            target: item.target,
-            targetName: item.targetName,
-            recipientUsername: currentUsername,
-            recipientDisplayName: currentDisplayName,
-            status: 'responding',
-            text: '',
-            thinking: '',
-            activities: [],
-          })),
-        );
-        await Promise.all(
-          turnIds.map(async ({ turnId, target }) => {
-            const filter = new AgentThinkingStreamFilter();
-            streamFiltersRef.current.set(turnId, filter);
-            let rawAccum = '';
-            try {
-              await streamComposerTurn(
-                workspaceId,
-                turnId,
-                token,
-                (frame) => {
-                  setLanes((prev) => {
-                    const next = prev.map((lane) => {
-                      if (lane.turnId !== turnId) return lane;
-                      if (frame.type === 'chat.response.chunk' && frame.token) {
-                        rawAccum += frame.token;
-                        const visible = showThinkingChain ? rawAccum : filter.feed(frame.token);
-                        const thinking = showThinkingChain ? extractThinkingBlocks(rawAccum) : '';
-                        return {
-                          ...lane,
-                          status: 'responding' as const,
-                          text: showThinkingChain
-                            ? stripAgentThinkingBlocks(rawAccum) || visible
-                            : lane.text + visible,
-                          thinking,
-                        };
-                      }
-                      if (frame.type === 'chat.response.done') {
-                        const finalRaw =
-                          typeof frame.text === 'string' && frame.text.length > 0
-                            ? frame.text
-                            : rawAccum || lane.text;
-                        const flushed = showThinkingChain ? '' : filter.flush();
-                        const body = showThinkingChain
-                          ? stripAgentThinkingBlocks(finalRaw)
-                          : stripAgentThinkingBlocks(finalRaw) || lane.text + flushed;
-                        return {
-                          ...lane,
-                          status: 'completed' as const,
-                          text: body,
-                          thinking: extractThinkingBlocks(finalRaw),
-                        };
-                      }
-                      if (frame.type === 'chat.response.error') {
-                        return {
-                          ...lane,
-                          status: 'failed' as const,
-                          error: frame.message ?? t('composer.instanceOffline'),
-                        };
-                      }
-                      if (frame.type === 'chat.response.activity' && frame.kind) {
-                        return {
-                          ...lane,
-                          activities: ingestActivityFrame(lane.activities, {
-                            kind: frame.kind,
-                            status: frame.status ?? 'delta',
-                            tool_name: frame.tool_name,
-                            delta: frame.delta,
-                          }),
-                        };
-                      }
-                      return lane;
-                    });
-                    const updated = next.find((l) => l.turnId === turnId);
-                    if (updated) {
-                      setTranscript((tr) => upsertAssistantBubble(tr, updated));
-                    }
-                    return next;
-                  });
-                },
-                ac.signal,
-              );
-            } catch (e) {
-              if (ac.signal.aborted) return;
-              const failedLane: StreamLane = {
-                turnId,
-                target,
-                status: 'failed',
-                text: '',
-                thinking: '',
-                activities: [],
-                error: e instanceof Error ? e.message : t('composer.streamFailed'),
-              };
-              setLanes((prev) => prev.map((lane) => (lane.turnId === turnId ? failedLane : lane)));
-              setTranscript((tr) => upsertAssistantBubble(tr, failedLane));
-            }
-          }),
-        );
-        // Wait briefly so finalize can commit, then reconcile without wiping local text.
-        await new Promise((r) => setTimeout(r, 250));
-        const server = await fetchTranscript();
-        setTranscript((prev) => reconcileTranscript(server, prev));
-        setLanes([]);
-      }
+      for (const item of turnIds) void subscribeTurn(item.turnId, item.target, item.targetName);
     } catch (e) {
       setSendError(resolveError(t, e, 'composer.sendFailed'));
     } finally {
@@ -735,6 +847,17 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
             {t('composer.transcriptEmpty')}
           </p>
         ) : null}
+        {historyCursor ? (
+          <button
+            type="button"
+            className="text-xs text-muted"
+            onClick={() => {
+              void loadEarlier();
+            }}
+          >
+            {t('composer.loadEarlier')}
+          </button>
+        ) : null}
         {filteredTranscript.map((msg) => (
           <MessageBubble
             key={msg.id}
@@ -761,6 +884,11 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
           />
         ))}
         {lanes
+          .filter(
+            (lane, index, all) =>
+              !lane.executionId ||
+              all.findIndex((other) => other.executionId === lane.executionId) === index,
+          )
           .filter((lane) => {
             if (filterRecipient) {
               // Live lanes are always Lost One → human replies.
@@ -799,7 +927,11 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
                     (lane.recipientUsername || currentUsername) === currentUsername
                   }
                 />
-                <StatusBadge status={lane.status} />
+                <span>
+                  {t(`composer.runtime.${lane.runtimeStatus ?? lane.status}`, {
+                    defaultValue: lane.status,
+                  })}
+                </span>
               </div>
               {showThinkingChain && lane.thinking ? <ThinkingBlock text={lane.thinking} /> : null}
               <ActivityBlock activities={lane.activities} />
@@ -813,6 +945,15 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
         <div ref={transcriptEndRef} />
       </div>
 
+      {controls.map((receipt) => (
+        <p key={receipt.control_request_id} className="mb-1 text-xs text-muted">
+          {receipt.confirmed
+            ? t('composer.controlApplied')
+            : receipt.error_code
+              ? t('composer.controlUnconfirmed')
+              : t('composer.controlPending')}
+        </p>
+      ))}
       {deliveryRows.length > 0 ? (
         <ul className="mb-2 max-h-16 overflow-y-auto text-xs text-ink">
           {deliveryRows.flatMap((row) =>
@@ -941,23 +1082,6 @@ export default function ComposerPanel({ workspaceId, compact = false }: Composer
 
 const GLOBAL_LIKE = new Set(['/read', '/list', '/write', '/archive']);
 
-function StatusBadge({ status }: { readonly status: StreamLane['status'] }) {
-  const { t } = useTranslation();
-  const label =
-    status === 'responding'
-      ? t('composer.statusResponding')
-      : status === 'completed'
-        ? t('composer.statusDone')
-        : t('composer.statusFailed');
-  const cls =
-    status === 'responding'
-      ? 'bg-amber-100 text-amber-800'
-      : status === 'completed'
-        ? 'bg-emerald-100 text-emerald-800'
-        : 'bg-red-100 text-red-800';
-  return <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${cls}`}>{label}</span>;
-}
-
 function ThinkingBlock({ text }: { readonly text: string }) {
   const { t } = useTranslation();
   return (
@@ -1079,8 +1203,17 @@ function MessageBubble({
           speakerIsYou={speakerIsYou}
           recipientIsYou={recipientIsYou}
         />
-        {status === 'responding' ? (
-          <span className="text-amber-700">{t('composer.statusResponding')}</span>
+        {[
+          'queued',
+          'accepted',
+          'applied',
+          'responding',
+          'paused',
+          'recovering',
+          'failed',
+          'interrupted',
+        ].includes(status) ? (
+          <span>{t(`composer.runtime.${status}`, { defaultValue: status })}</span>
         ) : null}
       </div>
       {thinking ? <ThinkingBlock text={thinking} /> : null}

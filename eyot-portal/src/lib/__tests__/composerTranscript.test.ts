@@ -58,3 +58,47 @@ describe('composerTranscript', () => {
     expect(both.map((m) => m.role)).toEqual(['user', 'assistant']);
   });
 });
+
+describe('shared execution replies', () => {
+  it('keeps distinct user inputs and one response with monotonic output', () => {
+    const users = buildOptimisticUserBubbles([
+      { turnId: 'input-a', target: 'fox', content: 'first' },
+      { turnId: 'input-b', target: 'fox', content: 'second' },
+    ]);
+    const lane = {
+      turnId: 'input-a',
+      rootTurnId: 'input-a',
+      executionId: 'execution',
+      sequence: 10,
+      target: 'fox',
+      status: 'completed' as const,
+      text: 'shared result',
+      thinking: '',
+      activities: [],
+    };
+    const first = upsertAssistantBubble(users, lane);
+    const stale = upsertAssistantBubble(first, {
+      ...lane,
+      turnId: 'input-b',
+      sequence: 3,
+      status: 'responding',
+      text: 'shared',
+    });
+    expect(stale.filter((message) => message.role === 'user')).toHaveLength(2);
+    expect(stale.filter((message) => message.role === 'assistant')).toHaveLength(1);
+    expect(stale.at(-1)?.content).toBe('shared result');
+    expect(stale.at(-1)?.status).toBe('completed');
+  });
+  it('retains partial output when an execution fails', () => {
+    const result = upsertAssistantBubble([], {
+      turnId: 'a',
+      target: 'fox',
+      status: 'failed',
+      text: 'observed partial reply',
+      error: 'provider failed',
+      thinking: '',
+      activities: [],
+    });
+    expect(result[0]?.content).toBe('observed partial reply');
+  });
+});

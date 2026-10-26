@@ -494,6 +494,7 @@ async def send_message(
             {
                 "target_entity": r.target_entity,
                 "cmd": r.cmd,
+                **({"control": r.control} if r.control else {}),
                 "delivery": [
                     {
                         "delivered": d.delivered,

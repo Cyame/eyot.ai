@@ -22,6 +22,9 @@ export type TranscriptMessage = {
   readonly recipient_display_name?: string | null;
   readonly created_at: string | null;
   readonly instance_id?: string | null;
+  readonly execution_id?: string | null;
+  readonly input_id?: string | null;
+  readonly event_sequence?: number;
 };
 
 let activityIdCounter = 0;
@@ -37,6 +40,11 @@ export type ActivityItem = {
 
 export type StreamLane = {
   readonly turnId: string;
+  readonly rootTurnId?: string;
+  readonly executionId?: string;
+  readonly sequence?: number;
+  readonly runtimeStatus?: string;
+  readonly inputStatus?: string;
   readonly target: string;
   readonly targetName?: string | null;
   readonly recipientUsername?: string | null;
@@ -97,17 +105,25 @@ export function reconcileTranscript(
     }
     out.push(msg);
   }
-  return out;
+  return out.sort(
+    (a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id),
+  );
 }
 
 export function upsertAssistantBubble(
   prev: readonly TranscriptMessage[],
   lane: StreamLane,
 ): TranscriptMessage[] {
-  const content = lane.error?.trim() ? lane.error : lane.text;
+  const content = lane.text || lane.error || '';
   const status =
     lane.status === 'responding' ? 'responding' : lane.status === 'failed' ? 'failed' : 'completed';
-  const idx = prev.findIndex((m) => m.role === 'assistant' && m.turn_id === lane.turnId);
+  const responseTurn = lane.rootTurnId ?? lane.turnId;
+  const idx = prev.findIndex(
+    (m) =>
+      m.role === 'assistant' &&
+      (m.turn_id === responseTurn || (lane.executionId && m.execution_id === lane.executionId)),
+  );
+  if (idx >= 0 && (prev[idx].event_sequence ?? 0) > (lane.sequence ?? 0)) return [...prev];
   if (idx >= 0) {
     const existing = prev[idx];
     const nextContent =
@@ -115,6 +131,8 @@ export function upsertAssistantBubble(
     const copy = [...prev];
     copy[idx] = {
       ...existing,
+      execution_id: lane.executionId ?? existing.execution_id,
+      event_sequence: lane.sequence ?? existing.event_sequence,
       content: nextContent,
       status,
       target_entity: lane.target || existing.target_entity,
@@ -127,12 +145,14 @@ export function upsertAssistantBubble(
   return [
     ...prev,
     {
-      id: `local-assistant-${lane.turnId}`,
+      id: `local-assistant-${responseTurn}`,
       role: 'assistant',
       content,
       target_entity: lane.target,
       target_entity_name: lane.targetName ?? null,
-      turn_id: lane.turnId,
+      turn_id: responseTurn,
+      execution_id: lane.executionId,
+      event_sequence: lane.sequence,
       status,
       author_user_id: null,
       author_username: null,

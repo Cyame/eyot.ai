@@ -405,7 +405,26 @@
       "toolRunning": "执行中",
       "toolDone": "完成",
       "toolFailed": "失败"
-    }
+    },
+    "runtime": {
+      "queued": "排队中",
+      "running": "执行中",
+      "responding": "执行中",
+      "paused": "已暂停",
+      "recovering": "恢复中",
+      "finalizing": "收尾中",
+      "completed": "已完成",
+      "blocked": "受阻",
+      "failed": "失败",
+      "interrupted": "已中断",
+      "accepted": "已接收",
+      "applied": "已应用"
+    },
+    "loadEarlier": "加载更早消息",
+    "streamExpired": "事件历史已过保留期，显示已保存的结果",
+    "controlApplied": "控制已确认应用",
+    "controlUnconfirmed": "控制结果未确认",
+    "controlPending": "控制等待执行器确认"
   },
   "debug": {
     "title": "调试",
@@ -876,6 +895,15 @@
     },
     "organization_provider": {
       "value_required": "供应商必填配置不能清空"
+    },
+    "runtime": {
+      "input_expired": "输入已过期",
+      "delivery_exhausted": "投递重试已耗尽",
+      "provider_failed": "模型调用失败",
+      "report_missing": "任务未提交有效报告",
+      "recovery_unsafe": "无法安全恢复，请检查已有结果后重新发起",
+      "interrupted": "任务已中断",
+      "passage_revoked": "兽道已撤销，输入未投递"
     }
   },
   "onboarding": {

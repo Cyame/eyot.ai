@@ -30,6 +30,7 @@ class DirectiveResult:
     # plus which engine produced them (heuristic by default).
     created_capabilities: list[dict[str, Any]] = field(default_factory=list)
     engine_used: str = "heuristic"
+    control: dict | None = None
 
 
 # v4.9.3 distill helpers — Entity memory → capability_market candidates.
@@ -143,6 +144,7 @@ async def route_turn(
                     directive=directive,
                     target_slug=target_slug,
                     from_user_id=from_user_id,
+                    request_key=f"{request_key}:{directive_index}" if request_key else None,
                 )
             )
             continue
@@ -244,6 +246,7 @@ async def _route_control_directive(
     directive: Directive,
     target_slug: str | None,
     from_user_id: str | None = None,
+    request_key: str | None = None,
 ) -> DirectiveResult:
     """Route a control command to the Harness Supervisor.
 
@@ -310,10 +313,16 @@ async def _route_control_directive(
     from app.core.config import settings
     from app.core.harness_supervisor import supervisor
 
+    control = None
     if settings.EYOT_RUNTIME_V2_ENABLED:
-        from app.services.runtime_controls import request_control
+        from app.core.permissions import require_workspace_permission
+        from app.services.runtime_controls import control_payload, request_control
 
-        await request_control(session, instance.id, directive.cmd.lstrip("/"), requested_by=from_user_id)
+        if from_user_id:
+            await require_workspace_permission(session, from_user_id, workspace_id, "can_edit_workspace")
+        row = await request_control(session, instance.id, directive.cmd.lstrip("/"), requested_by=from_user_id,
+                                     idempotency_key=request_key)
+        control = {**control_payload(row), "instance_id": instance.id}
     elif directive.cmd == "/interrupt":
         await supervisor.handle_interrupt(instance.id, session)
     elif directive.cmd == "/pause":
@@ -328,6 +337,7 @@ async def _route_control_directive(
         target_entity=target_slug,
         cmd=directive.cmd,
         results=[],
+        control=control,
     )
 
 

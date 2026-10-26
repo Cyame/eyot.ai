@@ -142,7 +142,8 @@ async def control_receipt(db: AsyncSession, state: InstanceLoopState, request_id
 
 
 def control_payload(row: RuntimeControlRequest) -> dict:
-    return {"control_request_id": row.id, "action": row.action, "control_status": row.status,
+    return {"control_request_id": row.id, "instance_id": row.instance_id,
+            "action": row.action, "control_status": row.status,
             "execution_id": row.execution_id, "confirmed": row.confirmed,
             "error_code": row.error_code, "result": row.result,
             "accepted_at": row.accepted_at, "applied_at": row.applied_at}

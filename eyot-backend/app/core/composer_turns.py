@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -45,12 +46,20 @@ class ComposerTurnState:
     user_message_id: str | None = None
     assistant_message_id: str | None = None
     from_user_id: str | None = None
+    touched_at: float = field(default_factory=time.monotonic)
 
 
 _TURNS: dict[str, ComposerTurnState] = {}
 
 
+def prune_turns() -> None:
+    for key, value in list(_TURNS.items()):
+        if value.status in {"completed", "failed"} and time.monotonic() - value.touched_at > 600:
+            _TURNS.pop(key, None)
+
+
 def get_turn(turn_id: str) -> ComposerTurnState | None:
+    prune_turns()
     return _TURNS.get(turn_id)
 
 
@@ -66,6 +75,7 @@ def instance_has_active_turn(instance_id: str) -> bool:
 
 
 async def _emit_frame(state: ComposerTurnState, frame: dict[str, Any]) -> None:
+    state.touched_at = time.monotonic()
     state.history.append(frame)
     await state.queue.put(frame)
 

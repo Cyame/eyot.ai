@@ -235,3 +235,22 @@ async def test_p5_route_turn_unaffected_by_p8_changes(
         assert r.results == []
         assert r.target_entity is None
         assert r.cmd == "/interrupt"
+
+
+async def test_managed_control_returns_request_without_fabricating_pause(
+    client, session, auth_token, auth_user_id, loop_state_factory, monkeypatch,
+):
+    inst, headers = await _bootstrap_instance(client, auth_token, auth_user_id, session,
+        workspace_name='Managed Workspace', workspace_slug='managed-workspace',
+        entity_slug='managed-agent', entity_name='Managed Agent')
+    await loop_state_factory(inst, loop_status='running')
+    await session.commit()
+    monkeypatch.setattr('app.core.config.settings.EYOT_RUNTIME_V2_ENABLED', True)
+    result = client.post(f'/api/v1/instances/{inst.id}/pause', headers=headers)
+    assert result.status_code == 202
+    body = result.json()
+    assert body['control_status'] == 'requested' and not body['confirmed']
+    request = client.get(f"/api/v1/instances/{inst.id}/control-requests/{body['control_request_id']}", headers=headers)
+    assert request.status_code == 200 and not request.json()['confirmed']
+    status = client.get(f'/api/v1/instances/{inst.id}/status', headers=headers).json()
+    assert status['loop_status'] == 'running' and status['stale'] and not status['runtime_ready']
