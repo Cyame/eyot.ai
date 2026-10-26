@@ -120,6 +120,12 @@ async def resolve_instance_agent_config(
 
     v4.0: capabilities / gene refs are JOINed from the junction tables.
     """
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.effective_config import resolve_effective_config
+
+        return await resolve_effective_config(db, entity)
     from app.core.capabilities import (
         entity_resource_visibility,
         load_entity_capability_dicts,

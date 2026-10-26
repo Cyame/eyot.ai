@@ -1692,5 +1692,7 @@
   "errors.gene.version_immutable": "已发布版本不可修改，请发布新版本",
   "errors.gene.version_not_newer": "新版本号必须大于已有版本",
   "errors.gene.version_not_found": "基因版本不存在",
-  "errors.gene.version_corrupt": "基因版本内容校验失败"
+  "errors.gene.version_corrupt": "基因版本内容校验失败",
+  "errors.gene.conversion_required": "请先完成存量配置转换",
+  "errors.gene.conversion_blocked": "存量配置存在缺失或歧义，请先修复"
 }

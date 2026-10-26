@@ -104,6 +104,12 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.opt(exception=True).error("Failed to ensure system / knowledge seeds")
 
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.configuration_conversion import require_conversion
+
+        async with get_session_factory()() as s:
+            await require_conversion(s)
+
     # Load preset registry from DB after seeds so coyote (and aliases) exist.
     try:
         from app.core.preset_registry import registry

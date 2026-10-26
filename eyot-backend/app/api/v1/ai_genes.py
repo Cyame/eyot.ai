@@ -327,8 +327,9 @@ async def attach_ai_gene_to_base_class(
             "ai_gene_id": gene.id,
             "status": "already_attached",
         }
-    link = BaseClassAiGene(base_class_id=bc.id, ai_gene_id=gene.id)
-    db.add(link)
+    from app.core.capabilities import attach_base_class_ai_gene
+
+    await attach_base_class_ai_gene(db, base_class_id=bc.id, ai_gene_id=gene.id)
     await db.flush()
     from app.core.capabilities import bump_entities_for_base_class
 

@@ -198,6 +198,12 @@ async def create_entity(
     )
     db.add(entity)
     await db.flush()
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.effective_config import copy_base_bindings
+
+        await copy_base_bindings(db, entity)
     entity.migration_hash = await compute_entity_migration_hash(db, entity)
     await db.commit()
     await db.refresh(entity)
@@ -317,6 +323,13 @@ async def update_entity(
             value = _strip_config_override_caps(value)
         setattr(entity, field, value)
 
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.capabilities import bump_entity_migration_hash
+
+        await db.flush()
+        await bump_entity_migration_hash(db, entity)
     await db.commit()
     await db.refresh(entity)
 

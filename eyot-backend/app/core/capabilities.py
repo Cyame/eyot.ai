@@ -13,6 +13,7 @@ from typing import Any, Iterable
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.models.ai_gene import AiGene, BaseClassAiGene
 from app.models.base_class import BaseClass
@@ -174,6 +175,13 @@ async def load_entity_capability_dicts(
     by-id lookup; when omitted the entity is loaded to resolve the
     base-class inheritance chain.
     """
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.effective_config import resolve_entity_assets
+
+        current = entity or await db.get(Entity, entity_id)
+        if current is None or current.deleted_at is not None:
+            raise NotFoundError("entity.not_found", "errors.entity.not_found", "Entity not found")
+        return (await resolve_entity_assets(db, current))["capabilities"]
     visible = await entity_resource_visibility(db, entity_id, CapabilityMarketEntry)
     result = await db.execute(
         select(CapabilityMarketEntry)
@@ -264,6 +272,10 @@ async def load_entity_ai_gene_dicts(db: AsyncSession, entity: Entity) -> list[di
     no extra org scoping is needed). A slug present in both sources is
     reported once, with the explicit ``extra_added`` attachment winning.
     """
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.effective_config import resolve_entity_assets
+
+        return [{**gene, "source": "extra_added"} for gene in (await resolve_entity_assets(db, entity))["genes"]]
     explicit: list[dict[str, Any]] = []
     visible = await entity_resource_visibility(db, entity.id, AiGene)
     result = await db.execute(
@@ -461,7 +473,14 @@ async def attach_entity_ai_gene(db: AsyncSession, *, entity_id: str, ai_gene_id:
         )
     )
     if result.scalar_one_or_none() is None:
-        db.add(EntityAiGene(entity_id=entity_id, ai_gene_id=ai_gene_id))
+        version_id = None
+        if settings.EYOT_GENE_VERSIONS_ENABLED:
+            from app.core.gene_versions import latest_version, publish_version
+
+            gene = await db.get(AiGene, ai_gene_id)
+            version = await latest_version(db, ai_gene_id) or await publish_version(db, gene, manifest=gene.manifest)
+            version_id = version.id
+        db.add(EntityAiGene(entity_id=entity_id, ai_gene_id=ai_gene_id, gene_version_id=version_id))
         await db.flush()
 
 
@@ -495,7 +514,14 @@ async def attach_base_class_ai_gene(db: AsyncSession, *, base_class_id: str, ai_
         )
     )
     if result.scalar_one_or_none() is None:
-        db.add(BaseClassAiGene(base_class_id=base_class_id, ai_gene_id=ai_gene_id))
+        version_id = None
+        if settings.EYOT_GENE_VERSIONS_ENABLED:
+            from app.core.gene_versions import latest_version, publish_version
+
+            gene = await db.get(AiGene, ai_gene_id)
+            version = await latest_version(db, ai_gene_id) or await publish_version(db, gene, manifest=gene.manifest)
+            version_id = version.id
+        db.add(BaseClassAiGene(base_class_id=base_class_id, ai_gene_id=ai_gene_id, gene_version_id=version_id))
         await db.flush()
 
 
@@ -570,3 +596,13 @@ async def bump_entities_for_gene(db: AsyncSession, ai_gene_id: str) -> None:
     )
     for base_class in base_classes.scalars().all():
         await bump_entities_for_base_class(db, base_class.slug)
+
+
+async def bump_entities_for_capability(db: AsyncSession, capability_id: str) -> None:
+    """Only direct subscribers follow catalog edits; packaged gene releases do not."""
+    rows = (await db.scalars(select(Entity).join(
+        EntityCapability, EntityCapability.entity_id == Entity.id,
+    ).where(EntityCapability.capability_id == capability_id, EntityCapability.deleted_at.is_(None),
+            Entity.deleted_at.is_(None)))).all()
+    for entity in rows:
+        await bump_entity_migration_hash(db, entity)

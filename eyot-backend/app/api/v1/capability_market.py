@@ -211,6 +211,13 @@ async def update_capability_market_entry(
 
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(entry, field, value)
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.capabilities import bump_entities_for_capability
+
+        await db.flush()
+        await bump_entities_for_capability(db, entry.id)
     await db.commit()
     await db.refresh(entry)
     return entry
@@ -244,4 +251,11 @@ async def delete_capability_market_entry(
                 f"Capability market entry '{entry_id}' not found",
             )
     entry.soft_delete()
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.capabilities import bump_entities_for_capability
+
+        await db.flush()
+        await bump_entities_for_capability(db, entry.id)
     await db.commit()

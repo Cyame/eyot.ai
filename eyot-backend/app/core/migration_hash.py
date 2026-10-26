@@ -96,6 +96,12 @@ async def compute_entity_migration_hash(db: AsyncSession, entity: Entity) -> str
     v4.0: the capability surface is read from the ``entity_capabilities``
     junction (the ``entities.capabilities`` JSONB column was dropped).
     """
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.effective_config import resolve_effective_config
+
+        return (await resolve_effective_config(db, entity))["configuration_hash"]
     from app.core.capabilities import load_entity_capability_dicts
 
     caps = await load_entity_capability_dicts(db, entity.id, entity=entity)

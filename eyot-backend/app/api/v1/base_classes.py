@@ -652,6 +652,13 @@ async def update_base_class(
             value = _strip_manifest_mirror(value)
         setattr(preset, field, value)
 
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.capabilities import bump_entities_for_base_class
+
+        await db.flush()
+        await bump_entities_for_base_class(db, preset.slug)
     await db.commit()
     await db.refresh(preset)
 

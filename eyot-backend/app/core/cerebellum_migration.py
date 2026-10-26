@@ -298,6 +298,13 @@ async def ensure_cerebellum_entity_and_instance(
         )
         db.add(entity)
         await db.flush()
+        from app.core.config import settings
+
+        if settings.EYOT_GENE_VERSIONS_ENABLED:
+            from app.core.effective_config import copy_base_bindings
+
+            await copy_base_bindings(db, entity)
+
 
     instance = (
         await db.execute(
