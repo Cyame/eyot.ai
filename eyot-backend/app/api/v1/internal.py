@@ -106,6 +106,7 @@ async def internal_control_poll(
     identity: InternalIdentity,
     instance_id: str = Query(...),
     last_seen_id: int = Query(0, ge=0),
+    owner_epoch: int | None = Query(None, ge=1),
 ) -> dict:
     """Return recent ``harness.control_sent`` events + pending injects.
 
@@ -117,6 +118,17 @@ async def internal_control_poll(
     the same call so a subsequent poll does not repeat them.
     """
     identity.require(instance_id=instance_id)
+    from app.core.config import settings
+
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.services.execution_store import conflict
+        from app.services.runtime_queue import claim_inputs
+
+        if owner_epoch is None:
+            raise conflict("contract_upgrade_required", "Use version 2 leases and receipts")
+        inputs = await claim_inputs(db, instance_id, owner_epoch)
+        await db.commit()
+        return {"contract_version": 2, "inputs": inputs, "events": [], "injects": [], "next_cursor": None}
     stmt = (
         select(Event)
         .where(
@@ -169,6 +181,21 @@ async def internal_control_ack(body: AckRequest, db: DB, identity: InternalIdent
     does this); notify acks only flip the row to ``acked``. Rows that are
     not in the ``delivered`` state are skipped, so acking is idempotent.
     """
+    from app.core.config import settings
+
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.services.execution_store import conflict
+        from app.services.runtime_queue import input_receipt
+
+        if body.queue_ids or not body.receipts:
+            raise conflict("contract_upgrade_required", "Application receipts require an owner epoch and result")
+        acked = 0
+        for receipt in body.receipts:
+            await input_receipt(db, identity.instance_id, receipt.owner_epoch,
+                                str(receipt.input_id), receipt.status, error_code=receipt.error_code)
+            acked += receipt.status in {"applied", "recorded"}
+        await db.commit()
+        return {"acked": acked}
     foreign = await db.scalar(select(InstanceInjectQueue.id).where(
         InstanceInjectQueue.id.in_(body.queue_ids),
         InstanceInjectQueue.deleted_at.is_(None),

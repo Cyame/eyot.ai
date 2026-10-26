@@ -103,6 +103,7 @@ async def route_turn(
     raw_text: str,
     workspace_id: str,
     from_user_id: str,
+    request_key: str | None = None,
 ) -> list[DirectiveResult]:
     """Parse a turn and route each directive to its target entity.
 
@@ -129,7 +130,7 @@ async def route_turn(
 
     directive_results: list[DirectiveResult] = []
 
-    for directive in turn.directives:
+    for directive_index, directive in enumerate(turn.directives):
         target_slug = directive.target_entity
 
         # CONTROL COMMAND BRANCH (P8) — routes to Harness Supervisor, NOT passage
@@ -212,6 +213,7 @@ async def route_turn(
             workspace_id=workspace_id,
             directive=directive,
             general_text=turn.general_text,
+            request_key=f"{request_key}:{directive_index}" if request_key else None,
         )
 
         # Trigger on_mention for successful deliveries

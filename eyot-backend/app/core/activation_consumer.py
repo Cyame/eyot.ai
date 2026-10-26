@@ -45,6 +45,12 @@ async def on_activation_triggered(**kwargs) -> None:
        ``supervisor.handle_resume`` to start the runtime
     5. Commit
     """
+    from app.core.config import settings
+
+    if settings.EYOT_RUNTIME_V2_ENABLED and (kwargs.get("payload") or {}).get("trigger") == "on_mention":
+        # The input already exists in the caller's transaction; no second
+        # executor or cross-session acquisition of that Instance mutex.
+        return
     entity_id: str | None = kwargs.get("resource_id")
     payload: dict = kwargs.get("payload") or {}
     workspace_id: str | None = payload.get("workspace_id")
@@ -84,6 +90,20 @@ async def on_activation_triggered(**kwargs) -> None:
                     workspace_id=workspace_id,
                     trigger=trigger,
                 )
+                return
+
+            if settings.EYOT_RUNTIME_V2_ENABLED:
+                from datetime import datetime, timezone
+
+                from app.core.inject_queue import enqueue_inject
+
+                await enqueue_inject(
+                    session, instance_id=instance.id, kind="collab_inject", delivery_mode="wake",
+                    payload={"text": "Prepare a daily report from actual work, with results and blockers."},
+                    request_key=f"activation:{trigger}:{datetime.now(timezone.utc).date()}",
+                    request_hash=trigger,
+                )
+                await session.commit()
                 return
 
             # 2. Check loop_status

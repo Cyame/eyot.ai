@@ -149,6 +149,7 @@ async def route_message(
     workspace_id: str,
     directive: Directive,
     general_text: str | None = None,
+    request_key: str | None = None,
 ) -> list[MessageDeliveryResult]:
     """Attempt to deliver *directive* to eligible recipients in an workspace."""
     if directive.target_entity is None:
@@ -318,20 +319,23 @@ async def route_message(
         # V47-1: Passage success → collab downlink, mode derived from loop state.
         turn_text = _turn_text_for_directive(directive, general_text)
         delivery_mode = await _delivery_mode_for_instance(session, instance.id)
-        await enqueue_inject(
-            session,
-            instance_id=instance.id,
-            kind="collab_inject",
-            delivery_mode=delivery_mode,
-            payload={
-                "target_entity": directive.target_entity,
-                "cmd": directive.cmd,
-                "args": directive.args,
-                "text": turn_text,
-                "passage_id": passage.id,
-            },
-            tldr=turn_text[:200],
-        )
+        from app.core.config import settings
+
+        if not settings.EYOT_RUNTIME_V2_ENABLED:
+            await enqueue_inject(
+                session,
+                instance_id=instance.id,
+                kind="collab_inject",
+                delivery_mode=delivery_mode,
+                payload={
+                    "target_entity": directive.target_entity,
+                    "cmd": directive.cmd,
+                    "args": directive.args,
+                    "text": turn_text,
+                    "passage_id": passage.id,
+                },
+                tldr=turn_text[:200],
+            )
         from app.core.composer_turns import schedule_user_turn
 
         turn_id = await schedule_user_turn(
@@ -342,6 +346,7 @@ async def route_message(
             text=turn_text,
             cmd=directive.cmd or None,
             from_membership_id=from_membership_id,
+            request_key=request_key,
         )
         results.append(
             MessageDeliveryResult(

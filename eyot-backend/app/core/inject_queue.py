@@ -64,10 +64,30 @@ async def enqueue_inject(
     delivery_mode: DeliveryMode,
     payload: dict,
     tldr: str | None = None,
+    turn_id: str | None = None,
+    from_membership_id: str | None = None,
+    requires_response: bool = False,
+    request_key: str | None = None,
+    request_hash: str | None = None,
 ) -> InstanceInjectQueue:
     """Validate (reusing the schemas), persist a pending row, emit requested."""
     req = InjectEnqueueRequest(kind=kind, delivery_mode=delivery_mode, tldr=tldr)
     validate_tldr(req.tldr, prose_length=compute_prose_length(payload))
+
+    from app.services.execution_store import conflict, lock_state
+
+    state = await lock_state(session, instance_id)
+    if request_key:
+        old = await session.scalar(select(InstanceInjectQueue).where(
+            InstanceInjectQueue.instance_id == instance_id,
+            InstanceInjectQueue.request_key == request_key,
+            InstanceInjectQueue.deleted_at.is_(None),
+        ))
+        if old:
+            if old.request_hash != request_hash:
+                raise conflict("idempotency_conflict", "Idempotency key was used with different input")
+            return old
+    state.input_sequence += 1
 
     row = InstanceInjectQueue(
         instance_id=instance_id,
@@ -76,6 +96,9 @@ async def enqueue_inject(
         payload=payload if payload is not None else {},
         status=InjectStatus.pending.value,
         expires_at=datetime.now(timezone.utc) + _DEFAULT_TTL,
+        input_sequence=state.input_sequence, turn_id=turn_id,
+        from_membership_id=from_membership_id, requires_response=requires_response,
+        request_key=request_key, request_hash=request_hash,
     )
     session.add(row)
     await session.flush()

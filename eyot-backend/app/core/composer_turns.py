@@ -139,10 +139,21 @@ async def schedule_user_turn(
     text: str,
     cmd: str | None,
     from_membership_id: str,
+    request_key: str | None = None,
 ) -> str:
     """Enqueue a user turn: Tunnel chat.request when Host online, else stub stream."""
+    from app.core.config import settings
     from app.models.workspace import Membership
     from app.services.composer_transcript import append_composer_message
+
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.services.runtime_queue import enqueue_user_input
+
+        return await enqueue_user_input(
+            session, workspace_id=workspace_id, instance_id=instance_id,
+            target_entity=target_entity, text=text, cmd=cmd,
+            from_membership_id=from_membership_id, request_key=request_key,
+        )
 
     turn_id = str(uuid4())
     sender = await session.get(Membership, from_membership_id)

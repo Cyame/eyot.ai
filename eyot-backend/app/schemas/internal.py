@@ -13,6 +13,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.errors import EyotError
+from app.schemas.runtime import InputReceipt
 
 DeliveryMode = Literal["notify", "soft_inject", "wake"]
 InjectKind = Literal[
@@ -78,7 +79,14 @@ class ReportRequest(BaseModel):
 class AckRequest(BaseModel):
     """Body for a host acking delivered inject queue rows."""
 
-    queue_ids: list[str] = Field(..., min_length=1)
+    queue_ids: list[str] = Field(default_factory=list)
+    receipts: list[InputReceipt] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def require_receipts(self) -> Self:
+        if not self.queue_ids and not self.receipts:
+            raise ValueError("At least one receipt is required")
+        return self
 
 
 class HubReadRequest(BaseModel):

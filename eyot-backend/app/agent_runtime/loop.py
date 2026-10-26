@@ -474,6 +474,12 @@ async def run_agent_loop(instance_id: str) -> None:
 
 async def start_runtime_for(instance_id: str) -> None:
     """Start the agent runtime task for *instance_id* if not already running."""
+    from app.core.config import settings
+
+    if settings.EYOT_RUNTIME_V2_ENABLED:
+        from app.services.execution_store import conflict
+
+        raise conflict("legacy_executor_disabled", "Managed execution must use its bound Host")
     if instance_id in supervisor._runtime_tasks:
         return
     task = asyncio.create_task(run_agent_loop(instance_id))

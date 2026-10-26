@@ -3,7 +3,7 @@
 P5 implements messaging endpoints.
 """
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Header, Query, Response, status
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -475,6 +475,7 @@ async def send_message(
     body: MessageSend,
     db: DB = None,
     current_user: CurrentUserDep = None,
+    idempotency_key: str | None = Header(None, max_length=64),
 ):
     turn = parse_turn(body.turn_text)
     directive_results = await route_turn(
@@ -482,6 +483,7 @@ async def send_message(
         raw_text=body.turn_text,
         workspace_id=body.workspace_id,
         from_user_id=current_user.user_id,
+        request_key=idempotency_key,
     )
     # Persist composer_messages (+ related emits) — get_db does not auto-commit.
     await db.commit()
