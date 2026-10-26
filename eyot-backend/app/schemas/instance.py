@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, field_serializer
+from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
 
 from app.core.redaction import redact
 
@@ -17,6 +17,16 @@ class InstanceCreate(BaseModel):
     workspace_path: str | None = None
     runtime_config: dict | None = None
 
+    @field_validator("runtime_config")
+    @classmethod
+    def validate_knowledge_selection(cls, value):
+        if value is not None and value.get("has_knowledge") is not None:
+            selection = value["has_knowledge"]
+            if not isinstance(selection, list) or any(not isinstance(key, str) for key in selection):
+                raise ValueError("has_knowledge must be null or an array of strings")
+        return value
+
+
 
 class InstanceUpdate(BaseModel):
     """Payload for ``PATCH /api/v1/instances/{instance_id}``.
@@ -26,6 +36,16 @@ class InstanceUpdate(BaseModel):
     """
 
     runtime_config: dict | None = None
+
+    @field_validator("runtime_config")
+    @classmethod
+    def validate_knowledge_selection(cls, value):
+        if value is not None and value.get("has_knowledge") is not None:
+            selection = value["has_knowledge"]
+            if not isinstance(selection, list) or any(not isinstance(key, str) for key in selection):
+                raise ValueError("has_knowledge must be null or an array of strings")
+        return value
+
     workspace_path: str | None = None
 
 

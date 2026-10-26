@@ -82,6 +82,11 @@ class KnowledgeEntry(BaseModel, Base):
     key: Mapped[str] = mapped_column(String(255), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    content_kind: Mapped[str] = mapped_column(String(20), nullable=False, default="unclassified",
+                                             server_default="unclassified")
+    credential_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    binding_status: Mapped[str] = mapped_column(String(20), nullable=False, default="bound", server_default="bound")
+
     dimension_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("knowledge_dimensions.id"), nullable=True
     )

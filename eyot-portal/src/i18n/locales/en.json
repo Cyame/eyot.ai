@@ -1693,5 +1693,8 @@
   "errors.gene.version_not_found": "Gene version not found",
   "errors.gene.version_corrupt": "Gene version checksum mismatch",
   "errors.gene.conversion_required": "Convert existing configuration first",
-  "errors.gene.conversion_blocked": "Resolve incomplete or ambiguous configuration before conversion"
+  "errors.gene.conversion_blocked": "Resolve incomplete or ambiguous configuration before conversion",
+  "errors.knowledge.encryption_unavailable": "Configure credential encryption first",
+  "errors.knowledge.credential_unavailable": "Credential unavailable; bind it again",
+  "errors.knowledge.body_required": "Provide new content when replacing a credential"
 }

@@ -202,6 +202,12 @@ async def _build_agent_bundle(db: AsyncSession, instance_id: str) -> dict[str, s
     # Persist latest resolve onto instance for API consumers.
     runtime_config = dict(instance.runtime_config or {})
     runtime_config["agent_config"] = agent_config
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.knowledge_spawn import build_knowledge_snapshot
+
+        runtime_config["knowledge"] = await build_knowledge_snapshot(db, instance, entity)
     instance.runtime_config = runtime_config
 
     system_md = await compose_system_prompt_with_world_hub(

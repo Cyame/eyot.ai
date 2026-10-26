@@ -59,6 +59,9 @@ def _knowledge_block(knowledge) -> str:
         return ""
     lines: list[str] = []
     for item in knowledge:
+        kind = item.get("content_kind") if isinstance(item, dict) else getattr(item, "content_kind", None)
+        if kind == "credential":
+            continue
         if isinstance(item, dict):
             title = item.get("title") or ""
             body = item.get("body") or ""
@@ -146,7 +149,13 @@ async def compose_system_prompt_with_world_hub(
 
         inst = await db.get(Instance, instance_id)
         if inst is not None and inst.deleted_at is None:
-            knowledge = await resolve_knowledge_for_instance(db, inst)
+            from app.core.config import settings
+
+            if settings.EYOT_GENE_VERSIONS_ENABLED:
+                knowledge = (inst.runtime_config or {}).get("knowledge", {}).get("documents", [])
+            else:
+                knowledge = [entry for entry in await resolve_knowledge_for_instance(db, inst)
+                             if entry.content_kind != "credential"]
     except Exception:  # noqa: BLE001
         logger.exception(
             "knowledge resolve failed; scaffold without it instance_id=%s",

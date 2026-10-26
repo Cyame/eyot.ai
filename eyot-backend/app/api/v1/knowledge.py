@@ -274,7 +274,8 @@ async def create_knowledge_entry(
     entry = KnowledgeEntry(
         key=key,
         title=body.title,
-        body=body.body,
+        body="" if body.content_kind == "credential" else body.body,
+        content_kind=body.content_kind,
         dimension_id=body.dimension_id,
         scope=body.scope,
         organization_id=org_id,
@@ -283,6 +284,10 @@ async def create_knowledge_entry(
         entity_id=body.entity_id,
         instance_id=body.instance_id,
     )
+    if body.content_kind == "credential":
+        from app.core.knowledge_credentials import encrypt_knowledge
+
+        entry.credential_encrypted = encrypt_knowledge(body.body)
     db.add(entry)
     try:
         await db.commit()
@@ -344,6 +349,26 @@ async def update_knowledge_entry(
                 "errors.knowledge.key_conflict",
                 f"Knowledge entry key '{new_key}' already exists in this scope",
             )
+    target_kind = data.get("content_kind") or entry.content_kind
+    if target_kind == "credential":
+        from app.core.knowledge_credentials import encrypt_knowledge
+
+        if "body" in data and data["body"] is not None:
+            entry.credential_encrypted = encrypt_knowledge(data["body"])
+            entry.binding_status = "bound"
+        elif entry.content_kind != "credential":
+            entry.credential_encrypted = encrypt_knowledge(entry.body)
+        data["body"] = ""
+    elif entry.content_kind == "credential":
+        if not isinstance(data.get("body"), str):
+            from app.core.errors import ValidationError
+
+            raise ValidationError("knowledge.body_required", "errors.knowledge.body_required",
+                                  "Provide new content when replacing a credential")
+        entry.credential_encrypted = None
+        entry.binding_status = "bound"
+    if data.get("content_kind") is None:
+        data.pop("content_kind", None)
     for field, value in data.items():
         setattr(entry, field, value)
     try:

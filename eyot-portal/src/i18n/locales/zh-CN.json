@@ -1694,5 +1694,8 @@
   "errors.gene.version_not_found": "基因版本不存在",
   "errors.gene.version_corrupt": "基因版本内容校验失败",
   "errors.gene.conversion_required": "请先完成存量配置转换",
-  "errors.gene.conversion_blocked": "存量配置存在缺失或歧义，请先修复"
+  "errors.gene.conversion_blocked": "存量配置存在缺失或歧义，请先修复",
+  "errors.knowledge.encryption_unavailable": "请先配置凭据加密密钥",
+  "errors.knowledge.credential_unavailable": "凭据无法解密，请重新绑定",
+  "errors.knowledge.body_required": "替换凭据时必须提供新的内容"
 }

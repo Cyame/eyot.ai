@@ -29,6 +29,11 @@ async def compute_has_knowledge(db: AsyncSession, entity: Entity) -> set[str]:
     the BaseClass referenced by ``entity.preset_slug`` (inheritance direction
     神职 → 眷族). Returns an empty set when nothing is declared.
     """
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED and entity.has_knowledge is not None:
+        return set(entity.has_knowledge)
+    from app.core.capabilities import entity_resource_visibility
     from app.models.base_class import BaseClass
 
     has = set(entity.has_knowledge or [])
@@ -37,6 +42,7 @@ async def compute_has_knowledge(db: AsyncSession, entity: Entity) -> set[str]:
             select(BaseClass).where(
                 BaseClass.slug == entity.preset_slug,
                 BaseClass.deleted_at.is_(None),
+                await entity_resource_visibility(db, entity.id, BaseClass),
             )
         )
         base_class = result.scalar_one_or_none()
@@ -56,6 +62,12 @@ async def compute_required_knowledge(db: AsyncSession, entity: Entity) -> set[st
     of the ``capability_market`` rows its inline capabilities reference by
     name (运行时展开, design lock §设计锁定).
     """
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.effective_config import resolve_entity_assets
+
+        return set((await resolve_entity_assets(db, entity))["required_knowledge"])
     from app.core.capabilities import load_entity_ai_gene_dicts
     from app.models.ai_gene import AiGene
     from app.models.capability_market import CapabilityMarketEntry
@@ -163,3 +175,34 @@ async def build_spawn_knowledge_payload(
     if not env:
         return None
     return {"env": dict(sorted(env.items())), "files": []}
+
+
+async def build_knowledge_snapshot(db: AsyncSession, instance, entity: Entity) -> dict:
+    """Resolve once; prompt, environment and files consume the same immutable payload."""
+    from app.core.gene_versions import content_hash
+
+    runtime = instance.runtime_config or {}
+    declared = runtime.get("has_knowledge")
+    has = set(declared) if declared is not None else await compute_has_knowledge(db, entity)
+    entries = await resolve_knowledge_winners(db, entity_id=entity.id, workspace_id=instance.workspace_id,
+                                              instance_id=instance.id, keys=has)
+    env, documents, credentials, versions = {}, [], {}, []
+    found = set()
+    for entry in entries:
+        if entry.key not in has:
+            continue
+        versions.append({"id": entry.id, "updated_at": entry.updated_at.isoformat(), "kind": entry.content_kind})
+        if entry.content_kind == "credential":
+            if entry.binding_status == "bound" and entry.credential_encrypted:
+                credentials[entry.key] = entry.credential_encrypted
+                found.add(entry.key)
+        else:
+            env[entry.key] = entry.body
+            documents.append({"key": entry.key, "title": entry.title, "body": entry.body})
+            found.add(entry.key)
+    required = await compute_required_knowledge(db, entity)
+    snapshot = {"env": env, "files": [], "documents": documents, "credential_payload": credentials,
+                "sources": sorted(versions, key=lambda v: v["id"]), "has": sorted(has),
+                "missing": sorted(required - found)}
+    snapshot["content_hash"] = content_hash(snapshot)
+    return snapshot
