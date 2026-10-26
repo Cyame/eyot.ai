@@ -218,7 +218,25 @@ async def _build_agent_bundle(db: AsyncSession, instance_id: str) -> dict[str, s
         f"# {entity_name}\n\n"
         f"眷族身份。能力与基因以眷族配置为准；神职仅为静态运行形式模板。\n"
     )
+    asset_files = {}
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        import json
+
+        from app.core.asset_contract import validate_assets
+        from app.core.gene_versions import content_hash
+
+        bundle = validate_assets(agent_config.get("default_capabilities", []))
+        snapshot_hash = content_hash({"agent_config": agent_config, "knowledge": runtime_config["knowledge"],
+                                     "assets": bundle["content_hash"]})
+        bundle["configuration_hash"] = snapshot_hash
+        runtime_config["desired_hash"] = snapshot_hash
+        runtime_config["asset_hash"] = bundle["content_hash"]
+        runtime_config["configuration_status"] = "pending"
+        instance.runtime_config = runtime_config
+        asset_files["assets.json"] = json.dumps(bundle, ensure_ascii=False)
+        asset_files["knowledge.json"] = json.dumps(runtime_config["knowledge"]["documents"], ensure_ascii=False)
     return {
+        **asset_files,
         "SYSTEM.md": system_md,
         "AGENTS.md": agents_md,
         "settings.json": pi_project_settings_json(),
@@ -333,6 +351,17 @@ async def _instance_pod_env_async(
     base = _instance_pod_env(instance_id, proxy_token, extra or {})
     pi_env = await resolve_pi_env_for_instance(db, instance_id)
     knowledge_env = await _knowledge_env_for_instance(db, instance_id)
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        import json
+
+        from app.core.knowledge_credentials import decrypt_knowledge
+
+        instance = await db.get(Instance, instance_id)
+        payload = (instance.runtime_config or {}).get("knowledge", {}).get("credential_payload", {})
+        credentials = {key: decrypt_knowledge(value) for key, value in payload.items()}
+        base["EYOT_CAPABILITY_CREDENTIALS"] = json.dumps(credentials)
     # Platform identity and effective provider configuration cannot be overridden.
     return {**knowledge_env, **base, **pi_env}
 

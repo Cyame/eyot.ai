@@ -119,7 +119,10 @@ async def _refresh_instance_agent_config(
     runtime_config = dict(instance.runtime_config or {})
     runtime_config["agent_config"] = agent_config
     instance.runtime_config = runtime_config
-    instance.active_hash = await compute_entity_migration_hash(db, entity)
+    from app.core.config import settings
+
+    if not settings.EYOT_GENE_VERSIONS_ENABLED:
+        instance.active_hash = await compute_entity_migration_hash(db, entity)
     return await _check_and_warn(db, entity, instance, actor_id=actor_id)
 
 
@@ -884,7 +887,10 @@ async def batch_restart_instances(
             if emp.deleted_at is not None:
                 skipped.append(inst.id)
                 continue
-        inst.active_hash = emp.migration_hash
+        from app.core.config import settings
+
+        if not settings.EYOT_GENE_VERSIONS_ENABLED:
+            inst.active_hash = emp.migration_hash
         inst.status = InstanceStatus.restarting.value
         inst.proxy_token = None
         restarted_ids.append(inst.id)

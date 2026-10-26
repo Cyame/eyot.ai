@@ -50,11 +50,12 @@ export class RuntimeSession implements ExecutorServices {
     for (const message of [...this.journal.state.outbox]) {
       if (message.payload.owner_epoch !== this.epoch) this.journal.acknowledge(message.id);
     }
+    if (!this.timer) this.timer = setInterval(() => { void this.tick().catch(() => {}); }, 1000);
     if (!this.initialized) {
       await this.adapter.initialize(this);
       this.initialized = true;
     }
-    if (!this.timer) this.timer = setInterval(() => { void this.tick().catch(() => {}); }, 1000);
+
     await this.fact({ kind: "heartbeat", data: { ready: this.ready } });
   }
 

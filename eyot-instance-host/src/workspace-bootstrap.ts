@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { materializeAssets, safePath, type AssetBundle } from "./capability-assets.js";
 
 const CONFIG_DIR = process.env.EYOT_AGENT_CONFIG_DIR?.trim() || "/etc/config";
 
@@ -59,6 +60,21 @@ export function materializeAgentBundle(root: string, log: (m: string, ...a: unkn
     );
   }
 
+  const assetSource = path.join(CONFIG_DIR, "assets.json");
+  if (fs.existsSync(assetSource)) {
+    const bundle = JSON.parse(fs.readFileSync(assetSource, "utf8")) as AssetBundle;
+    process.env.EYOT_ASSET_DIRECTORY = materializeAssets(root, bundle);
+    process.env.EYOT_CONFIGURATION_HASH = bundle.configuration_hash;
+  }
+
+  const knowledgeSource = path.join(CONFIG_DIR, "knowledge.json");
+  if (fs.existsSync(knowledgeSource)) {
+    const directory = path.join(root, '.eyot', 'knowledge', process.env.EYOT_CONFIGURATION_HASH || 'legacy');
+    fs.mkdirSync(directory, {recursive: true, mode: 0o700});
+    for (const document of JSON.parse(fs.readFileSync(knowledgeSource, 'utf8'))) {
+      fs.writeFileSync(safePath(directory, document.key + '.md'), document.body, {mode: 0o600});
+    }
+  }
   log("workspace layout ready", {
     root,
     system: wroteSystem || fs.existsSync(systemDest),

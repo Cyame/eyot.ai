@@ -11,7 +11,7 @@ HEARTBEAT_SECONDS = 5
 TERMINAL_STATUSES = {"completed", "blocked", "interrupted", "failed"}
 ControlAction = Literal["pause", "resume", "interrupt", "status", "snapshot"]
 RuntimeEventKind = Literal[
-    "heartbeat", "execution.started", "execution.settled", "execution.failed",
+    "configuration.applied", "heartbeat", "execution.started", "execution.settled", "execution.failed",
     "input.accepted", "input.applied", "input.failed", "input.recorded",
     "control.accepted", "control.applied", "control.failed",
     "checkpoint", "usage", "report", "phase", "owner.stopped", "recovery.required",

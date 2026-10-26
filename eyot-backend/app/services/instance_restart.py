@@ -82,7 +82,10 @@ async def restart_instance_runtime(
     instance.status = InstanceStatus.restarting.value
     await db.flush()
 
-    instance.active_hash = entity.migration_hash
+    from app.core.config import settings
+
+    if not settings.EYOT_GENE_VERSIONS_ENABLED:
+        instance.active_hash = entity.migration_hash
     instance.status = InstanceStatus.deploying.value
 
     await emit(

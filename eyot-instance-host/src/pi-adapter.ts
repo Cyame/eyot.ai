@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { AssetBundle } from './capability-assets.js';
 import { PiRpc, type PiEvent } from './pi-rpc.js';
 import { durableWrite, RuntimeJournal } from './runtime-journal.js';
 import type { ExecutorAdapter, ExecutorServices, RuntimeControl, RuntimeInput } from './runtime-contract.js';
@@ -72,10 +73,18 @@ export class PiAdapter implements ExecutorAdapter {
     this.stopping = false;
     this.modelReady = false;
     this.extensionReady = false;
+    const assetDir = this.environment.EYOT_ASSET_DIRECTORY || process.env.EYOT_ASSET_DIRECTORY;
+    const assetArgs: string[] = [];
+    if (assetDir) {
+      const bundle = JSON.parse(readFileSync(join(assetDir, 'bundle.json'), 'utf8')) as AssetBundle;
+      for (const asset of bundle.assets) {
+        if (asset.type === 'skill') assetArgs.push('--skill', join(assetDir, asset.name, 'SKILL.md'));
+      }
+    }
     this.pi = new PiRpc({ cwd: this.workspace, piBin: this.piBin, persistentSession: true,
       env: { ...this.environment, EYOT_RUNTIME_SOCKET: `${this.socketPath}.${process.pid}` },
       extraArgs: ['--approve', '--session-dir', join(this.directory, 'sessions'),
-        '--extension', fileURLToPath(new URL('./managed-extension.mjs', import.meta.url))] });
+        '--extension', fileURLToPath(new URL('./managed-extension.mjs', import.meta.url)), ...assetArgs] });
     this.pi.on('event', event => { void this.nativeEvent(event).catch(() => this.abortUnsafe()); });
     this.pi.on('error', () => { void this.abortUnsafe(); });
     this.pi.on('exit', () => {
@@ -87,9 +96,15 @@ export class PiAdapter implements ExecutorAdapter {
     this.pi.start();
     const state = await this.pi.request({ type: 'get_state' });
     this.modelReady = Boolean((state.data as Record<string, unknown>)?.model);
-    const deadline = Date.now() + 5000;
-    while (!this.extensionReady && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+    const deadline = Date.now() + 60000;
+    while (this.pi.running && !this.extensionReady && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
     if (!this.ready) throw new Error('runtime.adapter_not_ready');
+    if (assetDir) {
+      const bundle = JSON.parse(readFileSync(join(assetDir, 'bundle.json'), 'utf8')) as AssetBundle;
+      await this.services.fact({ kind: 'configuration.applied', data: {
+        configuration_hash: bundle.configuration_hash, asset_hash: bundle.content_hash,
+      } });
+    }
   }
 
   async applyInput(input: RuntimeInput): Promise<void> {
@@ -102,7 +117,17 @@ export class PiAdapter implements ExecutorAdapter {
       this.memory = await this.services.context();
       await this.services.fact({ kind: 'execution.started', execution_id: this.active.id });
     }
-    const text = `[eyot_input:${input.input_id}]\n${JSON.stringify(input.payload)}\n[/eyot_input]`;
+    const payload = { ...input.payload };
+    const assetDirectory = this.environment.EYOT_ASSET_DIRECTORY || process.env.EYOT_ASSET_DIRECTORY;
+    if (assetDirectory && typeof payload.cmd === 'string') {
+      const bundle = JSON.parse(readFileSync(join(assetDirectory, 'bundle.json'), 'utf8')) as AssetBundle;
+      const command = payload.cmd.replace(/^\//, '');
+      const asset = bundle.assets.find(a => a.type === 'command' && a.name.replace(/^cmd-/, '') === command);
+      if (asset) {
+        payload.text = String(asset.config.template).replaceAll('{{args}}', String(payload.text || ''));
+      }
+    }
+    const text = `[eyot_input:${input.input_id}]\n${JSON.stringify(payload)}\n[/eyot_input]`;
     const type = this.active.busy ? 'steer' : 'prompt';
     this.active.busy = true;
     await this.pi!.request({ type, message: text });

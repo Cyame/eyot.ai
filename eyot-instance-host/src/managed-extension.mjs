@@ -1,5 +1,6 @@
 /** Managed pi extension: private hooks and tools, never a public wire protocol. */
 import net from 'node:net';
+import { registerAssets } from './asset-execution.js';
 
 function request(payload, signal) {
   return new Promise((resolve, reject) => {
@@ -52,7 +53,19 @@ export default function managed(pi) {
       process.exit(75);
     }
   };
-  pi.on('session_start', async (_event, ctx) => { await guard({ kind: 'ready' }, ctx); });
+  let closeAssets;
+  pi.on('session_start', async (_event, ctx) => {
+    try {
+      if (process.env.EYOT_ASSET_DIRECTORY && !closeAssets) {
+        closeAssets = await registerAssets(pi, process.env.EYOT_ASSET_DIRECTORY, process.cwd());
+      }
+      await guard({ kind: 'ready' }, ctx);
+    } catch {
+      console.error('[managed] executable asset loading failed');
+      process.exit(76);
+    }
+  });
+  pi.on('session_shutdown', async () => { await closeAssets?.(); });
   pi.on('before_agent_start', async (_event, ctx) => {
     const context = await guard({ kind: 'memory' }, ctx);
     return { message: { customType: 'eyot_execution_context', display: false,

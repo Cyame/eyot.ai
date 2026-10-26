@@ -24,6 +24,22 @@ async def ingest_event(db: AsyncSession, instance_id: str, event: RuntimeEventIn
     else:
         require_owner(state, event.owner_epoch)
     now = utcnow()
+    if event.kind == "configuration.applied":
+        from app.models.instance import Instance
+
+        instance = await db.get(Instance, instance_id)
+        runtime = dict(instance.runtime_config or {})
+        if (not runtime.get("desired_hash") or event.data.get("configuration_hash") != runtime["desired_hash"]
+                or event.data.get("asset_hash") != runtime.get("asset_hash")):
+            raise conflict("configuration_mismatch", "Asset receipt does not match the desired configuration")
+        instance.active_hash = runtime["desired_hash"]
+        runtime["applied_hash"] = instance.active_hash
+        runtime["configuration_status"] = "applied"
+        runtime["applied_owner_epoch"] = event.owner_epoch
+        runtime["applied_at"] = now.isoformat()
+        instance.runtime_config = runtime
+        await db.flush()
+        return {"event_id": str(event.event_id), "configuration_hash": instance.active_hash}
     if event.kind == "heartbeat":
         state.owner_expires_at = now + timedelta(seconds=LEASE_SECONDS)
         state.observed_at = now

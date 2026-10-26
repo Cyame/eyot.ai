@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { assetHash, materializeAssets, type AssetBundle } from '../src/capability-assets.js';
 import { PiAdapter } from '../src/pi-adapter.js';
 import { RuntimeJournal } from '../src/runtime-journal.js';
 import { RuntimeSession } from '../src/runtime-session.js';
@@ -30,6 +31,9 @@ test('real pi observes inputs, pauses after tools, resumes and reports in one ex
       bodies.push(JSON.parse(body));
       requestNumber++;
       const calls = requestNumber === 1 ? [
+        ['asset-echo', { value: 'real asset invocation' }],
+        ['asset-mcp__echo', { value: 'real mcp invocation' }],
+        ['asset-lsp__query', { operation: 'diagnostics', path: 'sample.ts' }],
         ['hub_read', { refs: [{ scope: 'hub', path: 'shared/input.md' }] }],
         ['hub_write', { scope: 'shared', path: 'result.md', content: 'observed output' }],
       ] : requestNumber === 2 ? [
@@ -51,7 +55,17 @@ test('real pi observes inputs, pauses after tools, resumes and reports in one ex
   });
   upstream.listen(0, '127.0.0.1'); await once(upstream, 'listening');
   const port = (upstream.address() as any).port;
+  writeFileSync(join(root, 'sample.ts'), 'const value = 1');
+  const bundle: AssetBundle = {schema_version: 1, content_hash: '', configuration_hash: 'test-config', assets: [
+    {name:'guide',type:'skill',description:'Use the fixture guide',required_knowledge:[],config:{body:'Read references/guide.md',files:{'references/guide.md':'real skill resource'}}},
+    {name:'asset-echo',type:'tool',description:'Echo a value',required_knowledge:[],config:{command:process.execPath,args:['-e',"process.stdin.on('data',d=>process.stdout.write(d))"],input_schema:{type:'object',properties:{value:{type:'string'}},required:['value']}}},
+    {name:'asset-mcp',type:'mcp',description:'MCP fixture',required_knowledge:[],config:{command:process.execPath,args:[fileURLToPath(new URL('./fixtures/asset-mcp.mjs',import.meta.url))]}},
+    {name:'asset-lsp',type:'lsp',description:'LSP fixture',required_knowledge:[],config:{command:process.execPath,args:[fileURLToPath(new URL('./fixtures/asset-lsp.mjs',import.meta.url))]}},
+  ]};
+  bundle.content_hash = assetHash(bundle);
+  const assetDirectory = materializeAssets(root,bundle);
   const environment = {
+    EYOT_ASSET_DIRECTORY: assetDirectory,
     PI_CODING_AGENT_DIR: join(root, 'agent'), PI_SKIP_VERSION_CHECK: '1', PI_PROVIDER: 'fixture', PI_MODEL: 'fixture',
     EYOT_PROVIDER_API_KEY: 'synthetic-key', EYOT_PI_PROXY_JSON: '{}', EYOT_PI_VERIFY_SSL: 'true',
     EYOT_PI_MODELS_JSON: JSON.stringify({ providers: { fixture: { baseUrl: `http://127.0.0.1:${port}/v1`,
@@ -97,6 +111,10 @@ test('real pi observes inputs, pauses after tools, resumes and reports in one ex
     releaseWrite();
     await until(() => receipt(pause, 'applied'), 'pause was not applied at tool batch boundary');
     assert.equal(readFileSync(join(root, 'result.md'), 'utf8'), 'observed output');
+    assert.ok(facts.some(m => m.payload.kind === 'configuration.applied'));
+    assert.ok(bodies[0].tools.some((tool: any) => tool.function.name === 'asset-echo'));
+    assert.ok(bodies[0].tools.some((tool: any) => tool.function.name === 'asset-mcp__echo'));
+    assert.ok(bodies[0].tools.some((tool: any) => tool.function.name === 'asset-lsp__query'));
     const beforeResume = requestNumber;
     await new Promise(r => setTimeout(r, 200));
     assert.equal(requestNumber, beforeResume, 'provider request escaped the pause barrier');

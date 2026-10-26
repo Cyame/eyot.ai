@@ -11,6 +11,10 @@ export function safeDiagnostic(value: string, env: NodeJS.ProcessEnv = process.e
     const secret = env[name];
     if (secret) result = result.split(secret).join("***");
   }
+  const credentials = JSON.parse(env.EYOT_CAPABILITY_CREDENTIALS || '{}');
+  for (const secret of Object.values(credentials)) {
+    if (typeof secret === 'string' && secret) result = result.split(secret).join('***');
+  }
   return result;
 }
 
