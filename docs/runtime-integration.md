@@ -2,7 +2,7 @@
 
 2026-10-26 用户确认：当前以不同定制化的 pi 实例为实现和验收基础；后续可接入其它 harness、engine 或基于最小 ReAct 循环自研的 agent。**接入方遵守 Eyot 的消息与控制契约，pi Host 是首个适配实现。公共契约由 Eyot 的领域规则定义。**
 
-本文补充[产品设计 §9](design.zh.md#9-运行时协议中立身体不热切换)及命名 SoT §七，是 G06 和关联缺口后续 proposal 的约束。设计准则已确认；下述接线和验收尚待实现，G06 保持开放。本次不打开实现版本，不要求现在交付第二种生产 runtime。
+本文补充[产品设计 §9](design.zh.md#9-运行时协议中立身体不热切换)及命名 SoT §七。设计准则已落实于 0.5.6.dev1 工序 B；实现与真实运行证据见[执行闭环验收](audits/2026-10-26-execution-hardening.md)。pi 为当前生产 adapter，独立非 pi 执行者只用于契约验证。
 
 ## 1. 接入边界
 
@@ -17,7 +17,7 @@ Instance 仍是唯一领域执行体；同一 Instance 同时只有一个权威�
 
 runtime 在创生/attach 时绑定，同一 Instance 生命周期内不热切换。未来需要更换时另行定义重新物化；统一接口不承诺跨引擎迁移私有会话或 checkpoint。
 
-## 2. 本次设计与源码核对
+## 2. 实施前设计与源码核对（历史基线）
 
 | 核对点 | 依据与判断 |
 |---|---|
@@ -26,7 +26,7 @@ runtime 在创生/attach 时绑定，同一 Instance 生命周期内不热切换
 | G06 实际接线缺口 | [控制发送](../eyot-backend/app/services/tunnel/tunnel_hub.py#L125)只有定义；[Host](../eyot-instance-host/src/chat-bridge.ts#L81)只处理 interrupt；[resume](../eyot-backend/app/api/v1/harness.py#L128)另起后端 Python loop；[熔断器](../eyot-backend/app/core/harness_breakers.py#L41)的事件链不能单独证明实际执行已停止 |
 | 设计表述偏差 | 原 G06 和工作包 B 以“真实 pi”为标题和执行入口；命名 SoT 虽已要求协议中立，仍容易把“首个验收实现”读成“永久协议边界”。后续按本文解释 |
 
-本次为源码与设计审查，没有对运行环境重新执行控制验收。原始发现见[2026-10-24 审计](audits/2026-10-24-design-spec-implementation.md#3-实现缺口与关闭标准)。
+本节保留实施前审查，不代表 0.5.6 当前接线状态。原始发现见[2026-10-24 审计](audits/2026-10-24-design-spec-implementation.md#3-实现缺口与关闭标准)。
 
 ## 3. 所有接入方遵守的消息规则
 
@@ -55,7 +55,7 @@ runtime 在创生/attach 时绑定，同一 Instance 生命周期内不热切换
 | breaker | 按同一控制路径落实停止，携带原因并取得实际回执；不能只写 `loop_stopped` 事件就认为已停 |
 | status / snapshot | 状态来自执行事实；snapshot 区分公共进度与 adapter 私有恢复数据，并说明是否真正可恢复。已有 DB 行或空快照不能证明恢复能力 |
 
-控制请求至少区分以下阶段。这是待落实的语义要求，不表示当前线上已有这些字段或消息类型。
+0.5.6 控制请求区分以下阶段；实际字段为 `control_status`，回执与原请求 ID 关联。
 
 | 阶段 | 意义 |
 |---|---|
@@ -94,3 +94,11 @@ G06 proposal 必须先提交公共操作/字段、状态转换、回执关联、
 原则已锁定，具体接线仍按用户打开的固化 proposal 实施，并遵守测试、commit → merge main → orbstack 部署和现场验收流程。多 runtime 产品入口、attach、热切换和通用插件框架不由本文启动。
 
 安全点与显式唤醒的外部对照已核对 jcode 固定提交 `1c49905a831e2082df2e66527891cb4502d9e2b9` 的 [Soft Interrupt](https://github.com/1jehuang/jcode/blob/1c49905a831e2082df2e66527891cb4502d9e2b9/docs/SOFT_INTERRUPT.md) 与 [Swarm Architecture](https://github.com/1jehuang/jcode/blob/1c49905a831e2082df2e66527891cb4502d9e2b9/docs/SWARM_ARCHITECTURE.md)。仅借投递与安全点模式；Eyot 的 Passage、notify-only 和产品范围仍以自身签核为准。
+
+## 7. 0.5.6 接入方式
+
+部署清单和 `.env.example` 启用 `EYOT_RUNTIME_V2_ENABLED=true`。新 Host 只接受 contract version 2；控制面在该模式明确拒绝旧契约，不能通过降级连接替换权威 owner。配置类保留 false 供旧契约回归与显式回退；回退需要匹配旧版 Host。
+
+中立 adapter 接口在 `eyot-instance-host/src/runtime-contract.ts`；公共 Python 字段在 `eyot-backend/app/schemas/runtime.py`。接入方声明支持操作，并通过身份绑定的 Tunnel 发送事实。模型工具经 `/api/v1/internal/runtime/context` 和 `/api/v1/internal/runtime/tools` 读取上下文或执行，服务端从身份推导作用域。pi RPC、原生事件、session 路径和进程树管理均留在适配层。
+
+暂停等待在途模型响应和整个工具批次完成，再持久化 checkpoint。控制 30 秒未获确认标为 unconfirmed；已 accepted 的长批次可以晚到真实 applied，不能仅因超时声称已停。恢复需要旧执行者停机证明、支持 restore、校验通过的安全 checkpoint，以及无未知工具副作用；续接保留累计用量。公共协议不要求其它执行器解析 pi 快照。

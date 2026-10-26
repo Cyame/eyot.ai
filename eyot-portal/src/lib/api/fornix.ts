@@ -170,5 +170,8 @@ export function restoreVaultEntry(workspaceId: string, entryId: string): Promise
 export function refreshFornixFiles(
   workspaceId: string,
 ): Promise<{ status: string; recovered_mutations: number }> {
-  return api<{ status: string; recovered_mutations: number }>(`${hubBase(workspaceId)}/files/refresh`, { method: 'POST' });
+  return api<{ status: string; recovered_mutations: number }>(
+    `${hubBase(workspaceId)}/files/refresh`,
+    { method: 'POST' },
+  );
 }

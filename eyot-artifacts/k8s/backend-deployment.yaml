@@ -30,6 +30,8 @@ spec:
           ports:
             - containerPort: 4510
           env:
+            - name: EYOT_RUNTIME_V2_ENABLED
+              value: "true"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

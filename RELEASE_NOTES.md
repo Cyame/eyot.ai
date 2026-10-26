@@ -10,10 +10,13 @@ for the version they will become. The first tagged release is **1.0**.
 
 ## 0.5.6
 
-开发版本：`0.5.6.dev1`，工序 B（G05–G11、G19）实施中，尚未关闭。
+开发版本：`0.5.6.dev1`，工序 B（G05–G11、G19）实现与隔离真实链路验收通过，部署清单启用中立执行契约 v2。
 
-- 增加中立执行、事件、控制与 checkpoint 持久记录，以及 owner fencing 基础。
-- 新增 Alembic 迁移；新执行链路暂由配置门禁关闭，既有功能验收状态不变。
+- 单一权威执行者、持久队列、应用回执与 owner fencing；运行中追加输入共享执行和回复。
+- 真实 pause/resume/interrupt、四种 breaker、Boulder 安全恢复；实际经验自动写回 Entity Memory。
+- Composer 持久流、独立续读与历史分页；粮仓以文件系统为真源，journal 支持索引失败恢复。
+- 保护系统小脑身份，保留专用主脑入口。G12 热注入及无通道真实小脑业务保持原范围。
+- 验收与具体边界见 [工序 B 证据](docs/audits/2026-10-26-execution-hardening.md)。
 
 ## Unreleased — targeting 1.0
 

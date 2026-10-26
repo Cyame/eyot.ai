@@ -434,3 +434,26 @@ async def test_tunnel_done_emits_frame_without_finish_reason():
         await asyncio.wait_for(state.queue.get(), timeout=1)  # sentinel
     finally:
         ct._TURNS.pop(turn_id, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('enabled', 'version'), [(True, 1), (False, 2), (True, 999)])
+async def test_contract_mismatch_cannot_downgrade_or_replace_owner(
+    instance_factory, client, session, monkeypatch, enabled, version,
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, 'EYOT_RUNTIME_V2_ENABLED', enabled)
+    inst = await instance_factory(proxy_token='contract-fixture')
+    await session.commit()
+    original = _mock_ws()
+    await tunnel_hub.register(inst.id, original, contract_version=2 if enabled else 1, owner_epoch=1)
+    with client.websocket_connect('/api/v1/tunnel/connect') as ws:
+        ws.send_json({'id': str(uuid4()), 'type': 'auth', 'ts': 1, 'payload': {
+            'instance_id': inst.id, 'proxy_token': 'contract-fixture', 'contract_version': version,
+        }})
+        reply = ws.receive_json()
+        assert reply['type'] == 'auth.error'
+        assert reply['payload']['reason'] == 'runtime.contract_unsupported'
+        assert tunnel_hub.connection(inst.id).websocket is original
+        original.close.assert_not_awaited()

@@ -86,6 +86,13 @@ async def tunnel_connect(websocket: WebSocket) -> None:
     from app.core.config import settings
 
     version = msg.payload.get("contract_version", 1)
+    required_version = 2 if settings.EYOT_RUNTIME_V2_ENABLED else 1
+    if version != required_version:
+        await _safe_send(websocket, TunnelMessage(type="auth.error", payload={
+            "reason": "runtime.contract_unsupported", "required_version": required_version,
+        }))
+        await websocket.close(code=4009, reason="runtime_contract_unsupported")
+        return
     auth_result = {"instance_id": instance_id, "contract_version": 1}
     if version == 2 and settings.EYOT_RUNTIME_V2_ENABLED:
         from app.services.runtime_transport import authenticate_runtime
