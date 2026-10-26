@@ -37,6 +37,8 @@ class ComposerMessage(BaseModel, Base):
     workspace_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("workspaces.id"), nullable=False
     )
+    execution_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("instance_executions.id"), nullable=True)
+    input_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("instance_inject_queue.id"), nullable=True)
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # user|assistant|system
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     target_entity: Mapped[str | None] = mapped_column(String(255), nullable=True)

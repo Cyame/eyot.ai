@@ -11,6 +11,8 @@ from enum import Enum
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -92,6 +94,15 @@ class InstanceLoopState(BaseModel, Base):
     max_wall_clock_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=3600)
     max_token_estimate: Mapped[int] = mapped_column(Integer, nullable=False, default=100000)
     idle_timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
+    input_sequence: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    owner_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    owner_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    owner_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    runtime_ready: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    contract_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    runtime_support: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    breaker_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     def __repr__(self) -> str:
         cls = type(self).__name__

@@ -2,7 +2,7 @@
 
 from enum import Enum
 
-from sqlalchemy import ForeignKey, Index, String, Text
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -24,6 +24,8 @@ class Memory(BaseModel, Base):
     __tablename__ = "memories"
     __table_args__ = (
         Index("ix_memories_entity_created", "entity_id", "created_at"),
+        Index("uq_memories_report_entry", "entity_id", "source_report_id", "source_entry_index", unique=True,
+              postgresql_where=text("deleted_at IS NULL AND source_report_id IS NOT NULL")),
     )
 
     updated_at = None  # type: ignore[assignment]
@@ -37,6 +39,11 @@ class Memory(BaseModel, Base):
     source_instance_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True, default=None
     )
+    source_execution_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("instance_executions.id"), nullable=True,
+    )
+    source_report_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source_entry_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     def __repr__(self) -> str:
         cls = type(self).__name__

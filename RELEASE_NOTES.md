@@ -8,6 +8,13 @@ for the version they will become. The first tagged release is **1.0**.
 
 ---
 
+## 0.5.6
+
+开发版本：`0.5.6.dev1`，工序 B（G05–G11、G19）实施中，尚未关闭。
+
+- 增加中立执行、事件、控制与 checkpoint 持久记录，以及 owner fencing 基础。
+- 新增 Alembic 迁移；新执行链路暂由配置门禁关闭，既有功能验收状态不变。
+
 ## Unreleased — targeting 1.0
 
 ### 2026-10-25 — 0.5.5.dev1（边界固化）

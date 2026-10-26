@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # ── Runtime environment ──────────────────────────────
     # "dev" exposes /api/v1/error-test and tracebacks in error responses.
     ENV: str = "dev"
+    EYOT_RUNTIME_V2_ENABLED: bool = False
+    EYOT_RUNTIME_DEMO_ENABLED: bool = False
 
     # ── Logging ──────────────────────────────────────────
     # Applied by configure_logging() at startup. dev gets human-readable stderr
