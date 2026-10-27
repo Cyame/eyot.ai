@@ -129,6 +129,9 @@ def setup(state_path):
         "EYOT_GENE_VERSIONS_ENABLED": "false", "PROVIDER_CREDENTIAL_REFS": "{}", "FORNIX_ROOT": "/tmp/fornix-dqa",
     })
     qa.deployment(backend, "eyot-backend:latest", state, state_path, secret=backend)
+    qa.kubectl("patch", "deployment", backend, "--type=strategic", "-p", json.dumps({
+        "spec": {"template": {"spec": {"containers": [{"name": "main", "image": "eyot-backend:latest",
+            "readinessProbe": {"httpGet": {"path": "/health", "port": 4510}, "periodSeconds": 1}}]}}}}))
     qa.service(backend, [4510], state, state_path)
     for name in (upstream, backend):
         qa.kubectl("rollout", "status", f"deployment/{name}", "--timeout=180s")
@@ -275,6 +278,8 @@ def verify(state):
             results["waiting_run"] = waiting["id"]
             qa.kubectl("rollout", "restart", f"deployment/{backend}")
             qa.kubectl("rollout", "status", f"deployment/{backend}", "--timeout=180s")
+            until(lambda: len(json.loads(qa.kubectl("get", "pods", "-l", f"app={backend}", "-o", "json"))[
+                "items"]) == 1, "old backend pod finishes graceful shutdown")
         # Recreate forwards after the backend Pod has been replaced.
     with qa.forward(backend, 4510) as port, qa.forward(upstream, 8080) as model_port:
         with httpx.Client(base_url=f"http://127.0.0.1:{port}/api/v1", trust_env=False, timeout=30,
@@ -300,7 +305,13 @@ if __name__ == "__main__":
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     state = json.loads(args.state.read_text()) if args.resume else setup(args.state)
-    evidence = verify(state)
+    try:
+        evidence = verify(state)
+    finally:
+        import httpx
+
+        with qa.forward(state["upstream"], 8080) as port:
+            httpx.get(f"http://127.0.0.1:{port}/release", trust_env=False, timeout=10).raise_for_status()
     state["verified"] = True
     qa.save(state, args.state)
     output = args.state.with_suffix(".evidence.json")
