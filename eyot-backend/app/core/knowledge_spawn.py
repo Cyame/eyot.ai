@@ -177,7 +177,7 @@ async def build_spawn_knowledge_payload(
     return {"env": dict(sorted(env.items())), "files": []}
 
 
-async def build_knowledge_snapshot(db: AsyncSession, instance, entity: Entity) -> dict:
+async def build_knowledge_snapshot(db: AsyncSession, instance, entity: Entity, *, required=None) -> dict:
     """Resolve once; prompt, environment and files consume the same immutable payload."""
     from app.core.gene_versions import content_hash
 
@@ -200,7 +200,7 @@ async def build_knowledge_snapshot(db: AsyncSession, instance, entity: Entity) -
             env[entry.key] = entry.body
             documents.append({"key": entry.key, "title": entry.title, "body": entry.body})
             found.add(entry.key)
-    required = await compute_required_knowledge(db, entity)
+    required = set(required) if required is not None else await compute_required_knowledge(db, entity)
     snapshot = {"env": env, "files": [], "documents": documents, "credential_payload": credentials,
                 "sources": sorted(versions, key=lambda v: v["id"]), "has": sorted(has),
                 "missing": sorted(required - found)}

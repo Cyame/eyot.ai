@@ -191,6 +191,7 @@ async def ensure_command_capabilities(db: AsyncSession, base_classes: dict[str, 
             cap_type="command",
             scope="system",
             description=f"Built-in command: {verb}",
+            config_template={"template": f"/{verb} {{{{args}}}}"},
         )
         for slug, commands in per_slug.items():
             if verb in commands:

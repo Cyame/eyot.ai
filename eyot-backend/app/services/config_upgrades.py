@@ -72,11 +72,17 @@ async def preview(db, entity_id, versions, instance_id=None):
     effective = await resolve_effective_config(db, entity)
     links = {link.ai_gene_id: link for link in await db.scalars(select(EntityAiGene).where(
         EntityAiGene.entity_id == entity_id, EntityAiGene.deleted_at.is_(None)))}
+    source_instance = await db.get(Instance, instance_id) if instance_id else None
+    if instance_id and (source_instance is None or source_instance.deleted_at
+                        or source_instance.entity_id != entity_id):
+        raise reject("instance_invalid", "Instance does not belong to Entity")
+    source_overrides = ((source_instance.runtime_config or {}).get("gene_version_overrides", {})
+                        if source_instance else {})
     targets, steps = {}, []
     for gene_id, version_id in versions.items():
         if gene_id not in links:
             raise reject("gene_not_bound", "Upgrade only genes bound to this Entity")
-        source = await require_version(db, gene_id, links[gene_id].gene_version_id)
+        source = await require_version(db, gene_id, source_overrides.get(gene_id, links[gene_id].gene_version_id))
         target = await require_version(db, gene_id, version_id)
         releases = list(await db.scalars(select(GeneVersion).where(
             GeneVersion.ai_gene_id == gene_id, GeneVersion.deleted_at.is_(None))))
@@ -97,6 +103,12 @@ async def preview(db, entity_id, versions, instance_id=None):
         instances = [i for i in instances if i.id == instance_id]
         if not instances:
             raise reject("instance_invalid", "Instance does not belong to Entity")
+    if not instance_id:
+        for instance in instances:
+            overrides = (instance.runtime_config or {}).get("gene_version_overrides", {})
+            if any(overrides.get(gene_id, links[gene_id].gene_version_id) != links[gene_id].gene_version_id
+                   for gene_id in versions):
+                raise reject("mixed_source_versions", "Align private source versions before a shared upgrade")
     shared = any(d["scope"] == "shared" for s in steps for d in s.get("directories", []))
     if instance_id and shared:
         raise reject("shared_requires_entity", "Shared data migration requires Entity-wide coordination")
@@ -136,10 +148,20 @@ async def preview(db, entity_id, versions, instance_id=None):
             config.pop("configuration_hash", None)
             config["configuration_hash"] = content_hash(config)
         assets = validate_assets(config["default_capabilities"])
-        knowledge = await build_knowledge_snapshot(db, inst, entity)
+        knowledge = await build_knowledge_snapshot(db, inst, entity, required=config["required_knowledge"])
         snapshots[inst.id] = {"agent_config": config, "knowledge": knowledge, "assets": assets}
+    for iid, consumer in consumers.items():
+        if iid in snapshots:
+            continue
+        owner = await db.get(Entity, consumer.entity_id)
+        current = await resolve_effective_config(db, owner)
+        current = await apply_instance_gene_overrides(db, current,
+            (consumer.runtime_config or {}).get("gene_version_overrides"))
+        knowledge = await build_knowledge_snapshot(db, consumer, owner, required=current["required_knowledge"])
+        snapshots[iid] = {"agent_config": current, "knowledge": knowledge,
+                          "assets": validate_assets(current["default_capabilities"])}
     plan = {"entity_id": entity_id, "instance_id": instance_id, "targets": targets,
-            "steps": steps, "instances": sorted(snapshots), "consumers": sorted(consumers),
+            "steps": steps, "instances": sorted(i.id for i in instances), "consumers": sorted(consumers),
             "workspaces": sorted({i.workspace_id for i in consumers.values()}),
             "source_hash": effective["configuration_hash"], "snapshots": snapshots}
     plan["preview_hash"] = content_hash(plan)
@@ -229,9 +251,8 @@ async def advance(db, row, driver):
             instance = await db.get(Instance, iid)
             runtime = instance.runtime_config or {}
             state = await lock_state(db, iid)
-            if (not state.runtime_ready or (iid in row.plan["instances"] and (
-                runtime.get("configuration_status") != "applied" or
-                runtime.get("applied_upgrade_id") != row.id))):
+            if (not state.runtime_ready or runtime.get("configuration_status") != "applied" or
+                runtime.get("applied_upgrade_id") != row.id):
                 return
         if not row.plan["instance_id"]:
             for gene_id, target in row.plan["targets"].items():
@@ -243,14 +264,22 @@ async def advance(db, row, driver):
         for link in await db.scalars(select(UpgradeConsumer).where(
             UpgradeConsumer.upgrade_id == row.id, UpgradeConsumer.deleted_at.is_(None))):
             link.soft_delete()
-        from app.core.capabilities import bump_entity_migration_hash
-        await bump_entity_migration_hash(db, await db.get(Entity, row.entity_id))
-        for iid in row.plan["instances"]:
+        if not row.plan["instance_id"] and row.plan["targets"]:
+            from app.core.capabilities import bump_entity_migration_hash
+            await bump_entity_migration_hash(db, await db.get(Entity, row.entity_id))
+        for iid in row.plan["consumers"]:
             instance = await db.get(Instance, iid)
             runtime = dict(instance.runtime_config or {})
             runtime.pop("upgrade_snapshot", None)
+            if iid not in row.plan["instances"]:
+                instance.runtime_config = runtime
+                continue
             if row.plan["instance_id"]:
-                runtime["gene_version_overrides"] = {g: t["version_id"] for g, t in row.plan["targets"].items()}
+                runtime["gene_version_overrides"] = {**runtime.get("gene_version_overrides", {}),
+                    **{g: t["version_id"] for g, t in row.plan["targets"].items()}}
+            else:
+                runtime["gene_version_overrides"] = {g: v for g, v in runtime.get("gene_version_overrides", {}).items()
+                    if g not in row.plan["targets"]}
             instance.runtime_config = runtime
         row.status, row.phase = "applied", "complete"
     if row.phase != previous_phase:

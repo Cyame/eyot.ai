@@ -213,7 +213,8 @@ async def _build_agent_bundle(db: AsyncSession, instance_id: str) -> dict[str, s
         from app.core.knowledge_spawn import build_knowledge_snapshot
 
         runtime_config["knowledge"] = (
-            frozen["knowledge"] if frozen else await build_knowledge_snapshot(db, instance, entity))
+            frozen["knowledge"] if frozen else await build_knowledge_snapshot(
+                db, instance, entity, required=agent_config.get("required_knowledge", [])))
     instance.runtime_config = runtime_config
 
     system_md = await compose_system_prompt_with_world_hub(

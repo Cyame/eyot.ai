@@ -92,6 +92,7 @@ def _instance_out(instance: Instance) -> InstanceOut:
         workspace_id=instance.workspace_id,
         workspace_path=instance.workspace_path,
         status=instance.status,
+        active_hash=instance.active_hash,
         runtime_config=instance.runtime_config,
         created_at=instance.created_at,
         updated_at=instance.updated_at,
@@ -874,7 +875,8 @@ async def batch_restart_instances(
         from app.services.config_upgrades import apply, create, preview
         upgrade_ids = []
         # Reserve all consumers atomically; no pod action occurs before commit.
-        for inst in sorted(instances, key=lambda item: (item.entity_id, item.id)):
+        instances.sort(key=lambda item: (item.entity_id, item.id))
+        for inst in instances:
             plan = await preview(db, inst.entity_id, {}, inst.id)
             row = await create(db, plan, actor=current_user.user_id, key=str(uuid4()),
                                expected_hash=plan["preview_hash"])

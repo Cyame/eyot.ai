@@ -493,7 +493,6 @@ async def distill_entity(
             )
         )
 
-    from app.core.config import settings
 
     if settings.EYOT_GENE_VERSIONS_ENABLED:
         from app.core.capabilities import attach_entity_capability, bump_entity_migration_hash
@@ -855,7 +854,6 @@ async def promote_entity(
                 "Instance does not belong to the given Entity",
             )
     else:
-        from app.core.config import settings
 
         if settings.EYOT_GENE_VERSIONS_ENABLED:
             candidates = list(

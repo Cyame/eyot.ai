@@ -73,6 +73,7 @@ class UpgradeDriver:
                     raise
             container = k8s.V1Container(name="migrate", image=deployment.spec.template.spec.containers[0].image,
                 command=["node", "/app/dist/migration-runner.mjs"],
+                image_pull_policy="Always",
                 volume_mounts=[k8s.V1VolumeMount(name=volume_name, mount_path="/volume"),
                                k8s.V1VolumeMount(name="spec", mount_path="/migration", read_only=True)],
                 resources=k8s.V1ResourceRequirements(requests={"cpu": "100m", "memory": "128Mi"},

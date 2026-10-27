@@ -132,3 +132,41 @@ async def test_batch_restart_reserves_without_claiming_applied(session, instance
     assert first.active_hash == "old-first" and second.active_hash == "old-second"
     assert first.status == second.status == "running"
     assert await consumer_gate(session, first.id) and await consumer_gate(session, second.id)
+    from app.models.config_upgrade import ConfigUpgrade
+    from app.services.execution_store import lock_state
+    for iid, upgrade_id in zip(result.instance_ids, result.upgrade_ids, strict=True):
+        instance = await session.get(type(first), iid)
+        instance.runtime_config = {**(instance.runtime_config or {}), "configuration_status": "applied",
+                                   "applied_upgrade_id": upgrade_id}
+        state = await lock_state(session, iid)
+        state.runtime_ready = True
+        row = await session.get(ConfigUpgrade, upgrade_id)
+        row.phase = "confirming"
+        await session.flush()
+        await advance(session, row, None)
+        assert row.status == "applied"
+
+
+
+@pytest.mark.asyncio
+async def test_shared_preview_freezes_other_consumers_and_target_knowledge(session, instance_factory, monkeypatch):
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    first = await instance_factory()
+    other = await instance_factory(workspace_id=first.workspace_id)
+    entity = await session.get(Entity, first.entity_id)
+    from app.models.organization import Namespace
+    ns = await session.get(Namespace, entity.namespace_id)
+    gene = AiGene(slug="shared-upgrade", name="Shared", scope="org", organization_id=ns.org_id)
+    session.add(gene)
+    await session.flush()
+    old = await publish_version(session, gene, manifest={"capabilities": []})
+    new = await publish_version(session, gene, manifest={"capabilities": [], "required_knowledge": ["new-key"]},
+        migrations=[{"from_version": old.version, "directories": [{"scope": "shared", "path": "records",
+                      "script": "void 0", "verify": "void 0"}]}])
+    session.add(EntityAiGene(entity_id=entity.id, ai_gene_id=gene.id, gene_version_id=old.id))
+    await session.flush()
+    plan = await preview(session, entity.id, {gene.id: new.id})
+    assert plan["instances"] == [first.id]
+    assert set(plan["snapshots"]) == {first.id, other.id}
+    assert plan["snapshots"][other.id]["agent_config"]["entity_id"] == other.entity_id
+    assert plan["snapshots"][first.id]["knowledge"]["missing"] == ["new-key"]

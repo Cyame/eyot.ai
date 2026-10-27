@@ -86,7 +86,9 @@ async def test_existing_binding_is_assigned_only_to_its_provider_owner():
                 await connection.fetchval("SELECT api_key_ref FROM organization_providers WHERE id = $1", provider)
                 == "synthetic-migration-key"
             )
-            assert await connection.fetchval("SELECT version_num FROM alembic_version") == "72ea0d5c5a5f"
+            from alembic.script import ScriptDirectory
+            head = ScriptDirectory(str(backend / "alembic")).get_current_head()
+            assert await connection.fetchval("SELECT version_num FROM alembic_version") == head
         finally:
             await connection.close()
         subprocess.run(
