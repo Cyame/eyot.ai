@@ -108,7 +108,7 @@ def setup(state_path):
     prefix = "collab-qa-" + run_id
     state = dict(run_id=run_id, namespace=qa.NAMESPACE, resources=[], state_path=str(state_path),
                  source_commit=qa.command(["git", "rev-parse", "HEAD"]).strip(),
-                 backend=prefix + "-backend", upstream=prefix + "-upstream")
+                 backend=prefix + "-backend", upstream=prefix + "-upstream", portal=prefix + "-portal")
     qa.save(state, state_path)
     with qa.forward("postgres", 5432) as port:
         registry = TestDatabaseRegistry(qa.admin_dsn(port), run_id=run_id)
@@ -132,6 +132,32 @@ def setup(state_path):
     qa.service(backend, [4510], state, state_path)
     for name in (upstream, backend):
         qa.kubectl("rollout", "status", f"deployment/{name}", "--timeout=180s")
+    portal = state["portal"]
+    qa.create_resource("ConfigMap", portal, state, state_path, data={"default.conf": f"""
+server {{
+    listen 5173;
+    root /usr/share/nginx/html;
+    location / {{ try_files $uri $uri/ /index.html; }}
+    location /api/ {{
+        proxy_pass http://{backend}:4510;
+        proxy_buffering off;
+        proxy_http_version 1.1;
+        proxy_read_timeout 300s;
+    }}
+}}
+"""})
+    qa.create_resource("Deployment", portal, state, state_path, spec={
+        "replicas": 1, "selector": {"matchLabels": {"app": portal}},
+        "template": {"metadata": {"labels": {"app": portal}}, "spec": {
+            "automountServiceAccountToken": False,
+            "containers": [{"name": "portal", "image": "eyot-portal:latest", "imagePullPolicy": "Never",
+                            "volumeMounts": [{"name": "config", "mountPath": "/etc/nginx/conf.d/default.conf",
+                                              "subPath": "default.conf", "readOnly": True}]}],
+            "volumes": [{"name": "config", "configMap": {"name": portal}}],
+        }},
+    })
+    qa.service(portal, [5173], state, state_path)
+    qa.kubectl("rollout", "status", f"deployment/{portal}", "--timeout=180s")
     for row in state["fixture"]["rows"]:
         effective = qa.backend_value(backend, f"""
             result = await resolve_pi_env_for_instance(s, {row['instance']!r})
