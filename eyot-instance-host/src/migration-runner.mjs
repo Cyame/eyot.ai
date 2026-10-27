@@ -59,7 +59,9 @@ if(spec.action==='prepare'&&!state.prepared) {
     for(const [n,step] of steps.entries()) for(const field of ['script','verify']) {
       const script=path.join(attempt,`${index}-${n}-${field}.cjs`);
       fs.writeFileSync(script,step[field],{mode:0o400});
-      const result=spawnSync(process.execPath,['--permission',`--allow-fs-read=${staged}`,`--allow-fs-read=${script}`,
+      const guard=process.env.EYOT_MIGRATION_NETGUARD;
+      if(process.env.EYOT_POD_MODE==='true'&&!guard)throw Error('migration.sandbox_required');
+      const result=spawnSync(guard||process.execPath,[...(guard?[process.execPath]:[]),'--permission',`--allow-fs-read=${staged}`,`--allow-fs-read=${script}`,
         `--allow-fs-write=${staged}`,script],{cwd:staged,env:{PATH:process.env.PATH,LANG:'C.UTF-8'},timeout:600000,maxBuffer:65536});
       if(result.error||result.status!==0) throw Error(`migration.${field}_failed`);
     }

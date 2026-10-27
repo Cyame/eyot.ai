@@ -23,6 +23,9 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/*.sou
 COPY eyot-instance-host/package.json eyot-instance-host/package-lock.json* ./
 COPY eyot-instance-host/tsconfig.json ./
 COPY eyot-instance-host/src ./src
+COPY eyot-instance-host/native ./native
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && \
+    gcc -O2 -Wall -Werror -o /build/migration-netguard native/migration-netguard.c
 
 RUN npm config set registry https://registry.npmmirror.com && \
     npm install && \
@@ -40,6 +43,8 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/*.sou
     sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list
 
 COPY --from=host-builder /build/dist ./dist
+COPY --from=host-builder /build/migration-netguard /app/bin/migration-netguard
+ENV EYOT_MIGRATION_NETGUARD=/app/bin/migration-netguard
 COPY --from=host-builder /build/node_modules ./node_modules
 COPY --from=host-builder /build/package.json ./package.json
 
