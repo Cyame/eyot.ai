@@ -7,7 +7,7 @@ Runtime event ingestion never acquires a business-run or schedule lock.
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import func, select, tuple_
 
 from app.core.errors import EyotError
 from app.core.events import emit
@@ -174,8 +174,12 @@ async def refresh_run(db, run):
             await stop_run(db, run, "failed", item.error_message or "collaboration.input_not_applied")
             return
         run.applied_at = item.acked_at
+        input_count = await db.scalar(select(func.count()).select_from(InstanceInjectQueue).where(
+            InstanceInjectQueue.execution_id == execution.id, InstanceInjectQueue.status == "acked",
+            InstanceInjectQueue.delivery_mode != "notify", InstanceInjectQueue.deleted_at.is_(None),
+        ))
         run.result = {"report": (execution.result or {}).get("_report"), "reply_text": execution.reply_text,
-                      "shared_execution": not bool((execution.result or {}).get("_independent_input_id"))}
+                      "shared_execution": input_count > 1 or execution.root_turn_id != item.turn_id}
         await stop_run(db, run, "failed" if execution.status == "interrupted" else execution.status,
                        execution.error_code)
     elif item.status == "acked":

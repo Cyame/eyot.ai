@@ -71,8 +71,9 @@ async def test_busy_and_pause_wait_without_spawning_or_interruption(session, ins
 
 
 @pytest.mark.asyncio
-async def test_real_receipts_and_report_drive_business_completion(session, instance_factory):
-    instance, _, _, task = await setup_run(session, instance_factory)
+@pytest.mark.parametrize("independent", [True, False])
+async def test_real_receipts_and_report_drive_business_completion(session, instance_factory, independent):
+    instance, _, _, task = await setup_run(session, instance_factory, independent=independent)
     state = await claim_owner(session, instance.id, str(uuid4()), [])
     state.runtime_ready = True
     instance.active_hash = "1" * 64

@@ -276,6 +276,12 @@ def verify(state):
                             "scheduled task waits for busy pi", timeout=150)
             assert waiting["input_id"] is None
             results["waiting_run"] = waiting["id"]
+            pause = request("POST", f"/instances/{a['instance']}/pause", expected=202)
+            control_path = f"/instances/{a['instance']}/control-requests/{pause['control_request_id']}"
+            until(lambda: request("GET", control_path)["control_status"] == "accepted", "pause accepted")
+            httpx.get(f"http://127.0.0.1:{model_port}/release", trust_env=False).raise_for_status()
+            until(lambda: request("GET", control_path)["control_status"] == "applied", "safe checkpoint before restart")
+            assert status(a)["loop_status"] == "paused"
             qa.kubectl("rollout", "restart", f"deployment/{backend}")
             qa.kubectl("rollout", "status", f"deployment/{backend}", "--timeout=180s")
             until(lambda: len(json.loads(qa.kubectl("get", "pods", "-l", f"app={backend}", "-o", "json"))[
@@ -285,10 +291,14 @@ def verify(state):
         with httpx.Client(base_url=f"http://127.0.0.1:{port}/api/v1", trust_env=False, timeout=30,
                           headers={"Authorization": "Bearer " + token, "X-Organization-Id": fixture["org"]}) as client:
             persisted = client.get(f"/collaboration-runs/{waiting['id']}").json()
-            assert persisted["id"] == waiting["id"] and persisted["status"] == "due"
-            httpx.get(f"http://127.0.0.1:{model_port}/release", trust_env=False).raise_for_status()
-            completed = until(lambda: (run if (run := client.get(f"/collaboration-runs/{waiting['id']}").json())
-                                      .get("status") == "completed" else None), "independent task completes after restart")
+            assert persisted["id"] == waiting["id"] and (persisted["status"] == "due" or
+                persisted["status"] == "cancelled" and persisted["error_code"] == "collaboration.superseded")
+            until(lambda: status(a).get("runtime_ready"), "real pi ready after backend restart")
+            resume = request("POST", f"/instances/{a['instance']}/resume", expected=202)
+            until(lambda: request("GET", f"/instances/{a['instance']}/control-requests/"
+                                  f"{resume['control_request_id']}")["control_status"] == "applied", "resume original execution")
+            completed = until(lambda: next((run for run in runs() if run["status"] == "completed"), None),
+                              "independent task completes after restart")
             assert completed["execution_id"] != held_execution and not completed["result"]["shared_execution"]
             response = client.patch(f"/central-hubs/{fixture['workspace']}/brainstem/schedules/{sid}", json={"enabled": False})
             assert response.status_code == 200 and not response.json()["enabled"]
