@@ -36,6 +36,7 @@ class Meeting(BaseModel, Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=MeetingStatus.scheduled.value
     )
+    review_status: Mapped[str] = mapped_column(String(20), default="unreviewed", server_default="unreviewed")
     scheduled_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

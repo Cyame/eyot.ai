@@ -78,6 +78,37 @@ async def test_inputs_share_execution_and_one_assistant(session, instance_factor
 
 
 @pytest.mark.asyncio
+async def test_independent_inputs_wait_and_never_share_results(session, instance_factory):
+    inst = await instance_factory()
+    state = await ready(session, inst)
+    first = await enqueue_inject(session, instance_id=inst.id, kind="collab_inject",
+                                 delivery_mode="wake", payload={"text": "current"})
+    await claim_inputs(session, inst.id, state.owner_epoch)
+    await input_receipt(session, inst.id, state.owner_epoch, first.id, "applied")
+    current = await active_execution(session, inst.id)
+    scheduled = await enqueue_inject(session, instance_id=inst.id, kind="collab_inject",
+                                     delivery_mode="wake", payload={"text": "independent"}, independent=True)
+    assert scheduled.execution_id is None
+    assert await claim_inputs(session, inst.id, state.owner_epoch) == []
+    current.status = "completed"
+    await session.flush()
+    claims = await claim_inputs(session, inst.id, state.owner_epoch)
+    assert len(claims) == 1 and claims[0]["input_id"] == scheduled.id
+    assert claims[0]["execution_id"] != current.id
+    await input_receipt(session, inst.id, state.owner_epoch, scheduled.id, "applied")
+    extra = await enqueue_inject(session, instance_id=inst.id, kind="collab_inject",
+                                 delivery_mode="wake", payload={"text": "human followup"})
+    assert extra.execution_id is None
+    assert await claim_inputs(session, inst.id, state.owner_epoch) == []
+    independent = await active_execution(session, inst.id)
+    independent.status = "completed"
+    await session.flush()
+    claims = await claim_inputs(session, inst.id, state.owner_epoch)
+    assert claims[0]["input_id"] == extra.id
+    assert claims[0]["execution_id"] not in {current.id, independent.id}
+
+
+@pytest.mark.asyncio
 async def test_paused_and_breaker_latched_do_not_wake(session, instance_factory):
     inst = await instance_factory()
     state = await ready(session, inst)

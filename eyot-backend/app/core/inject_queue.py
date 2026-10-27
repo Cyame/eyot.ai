@@ -69,6 +69,7 @@ async def enqueue_inject(
     requires_response: bool = False,
     request_key: str | None = None,
     request_hash: str | None = None,
+    independent: bool = False,
 ) -> InstanceInjectQueue:
     """Validate (reusing the schemas), persist a pending row, emit requested."""
     req = InjectEnqueueRequest(kind=kind, delivery_mode=delivery_mode, tldr=tldr)
@@ -99,6 +100,7 @@ async def enqueue_inject(
         input_sequence=state.input_sequence, turn_id=turn_id,
         from_membership_id=from_membership_id, requires_response=requires_response,
         request_key=request_key, request_hash=request_hash,
+        independent=independent,
     )
     # Bind under the same Instance mutex used by settlement. An input accepted
     # during a pause or between coordinator ticks must hold its execution open.
@@ -106,7 +108,7 @@ async def enqueue_inject(
         run = await active_execution(session, instance_id)
         from app.services.config_upgrades import consumer_gate
         gate = await consumer_gate(session, instance_id)
-        if run and not gate:
+        if run and not gate and not independent and not (run.result or {}).get("_independent_input_id"):
             row.execution_id = run.id
             if run.status == "finalizing":
                 run.status = "running"

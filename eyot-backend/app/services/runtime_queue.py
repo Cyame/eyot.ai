@@ -127,6 +127,8 @@ async def claim_inputs(db: AsyncSession, instance_id: str, owner_epoch: int, *, 
                       and r.delivery_mode != "notify" and (r.delivery_mode == "wake" or r.requires_response)), None)
     if not gate and not run and can_start and not state.breaker_reason and state.loop_status != "paused":
         run = await create_execution(db, instance_id, root_turn_id=can_start.turn_id)
+        if can_start.independent:
+            run.result = {"_independent_input_id": can_start.id}
         from app.services.composer_transcript import append_composer_message
 
         instance = await db.get(Instance, instance_id)
@@ -145,6 +147,10 @@ async def claim_inputs(db: AsyncSession, instance_id: str, owner_epoch: int, *, 
             await _fail_input(db, row, "runtime.operation_unsupported")
             continue
         is_notify = row.delivery_mode == "notify"
+        if not is_notify and run:
+            independent_id = (run.result or {}).get("_independent_input_id")
+            if (independent_id and row.id != independent_id) or (row.independent and row.id != independent_id):
+                continue
         if not is_notify and (not run or run.status in {"paused", "recovering", "finalizing"}
                               or state.loop_status == "paused" or state.breaker_reason):
             continue

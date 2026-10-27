@@ -54,6 +54,7 @@ class InstanceInjectQueue(BaseModel, Base):
     request_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     requires_response: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    independent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
     lease_epoch: Mapped[int | None] = mapped_column(Integer, nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
