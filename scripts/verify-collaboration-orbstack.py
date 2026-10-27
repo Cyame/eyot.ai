@@ -133,6 +133,15 @@ def setup(state_path):
         "spec": {"template": {"spec": {"containers": [{"name": "main", "image": "eyot-backend:latest",
             "readinessProbe": {"httpGet": {"path": "/health", "port": 4510}, "periodSeconds": 1}}]}}}}))
     qa.service(backend, [4510], state, state_path)
+    return finish_setup(state, state_path)
+
+
+def finish_setup(state, state_path):
+    """Resume after a scheduler-capacity delay without creating another DB."""
+    qa.preflight()
+    upstream, backend = state["upstream"], state["backend"]
+    prefix = "collab-qa-" + state["run_id"]
+    assert backend == prefix + "-backend" and state["namespace"] == qa.NAMESPACE
     for name in (upstream, backend):
         qa.kubectl("rollout", "status", f"deployment/{name}", "--timeout=180s")
     portal = state["portal"]
@@ -312,9 +321,13 @@ def verify(state):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("state", type=Path)
-    parser.add_argument("--resume", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true")
+    mode.add_argument("--finish-setup", action="store_true")
     args = parser.parse_args()
-    state = json.loads(args.state.read_text()) if args.resume else setup(args.state)
+    state = json.loads(args.state.read_text()) if args.resume or args.finish_setup else setup(args.state)
+    if args.finish_setup:
+        state = finish_setup(state, args.state)
     try:
         evidence = verify(state)
     finally:
