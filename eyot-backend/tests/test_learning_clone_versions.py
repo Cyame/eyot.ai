@@ -112,3 +112,29 @@ async def test_distill_preview_commit_replay_and_stale_source(session, instance_
     with pytest.raises(ConflictError):
         await distill_entity(inst.entity_id, write.model_copy(update={"request_key": "second",
             "expected_hash": preview.source_configuration_hash}), session, actor)
+
+
+@pytest.mark.asyncio
+async def test_transmute_registers_committed_ancestor_immediately(session, instance_factory, monkeypatch):
+    from app.api.v1.learning import transmute_entity
+    from app.core.preset_registry import registry
+    from app.schemas.learning import TransmuteRequest
+
+    async def authorized(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.api.v1.learning.require_workspace_permission", authorized)
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    inst = await instance_factory()
+    user = User(username=str(uuid4()), email="transmute@example.test", password_hash="fixture")
+    session.add(user)
+    await session.flush()
+    slug = "learned-" + uuid4().hex
+    actor = SimpleNamespace(user_id=user.id)
+    body = TransmuteRequest(target_base_class_slug=slug, target_base_class_name="Learned", snapshot_only=True)
+    preview = await transmute_entity(inst.entity_id, body, session, actor)
+    assert registry.get(slug) is None
+    result = await transmute_entity(inst.entity_id, body.model_copy(update={
+        "snapshot_only": False, "request_key": "transmute-once", "expected_hash": preview.source_configuration_hash,
+    }), session, actor)
+    assert registry.get(slug).id == result.new_base_class_id

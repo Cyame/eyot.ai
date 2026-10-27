@@ -1302,7 +1302,7 @@ async def transmute_entity(
 
     await db.refresh(new_bc)
 
-    return await finish_learning(
+    result = await finish_learning(
         db,
         TransmuteResultOut(
             new_base_class_id=new_bc.id,
@@ -1314,6 +1314,10 @@ async def transmute_entity(
             has_knowledge=entity_has_knowledge,
         ),
     )
+    from app.core.preset_registry import registry
+
+    await registry.reload(db)
+    return result
 
 
 # ---------------------------------------------------------------------------
