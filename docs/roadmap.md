@@ -5,7 +5,7 @@
 > **Current program**: **0.5.x hardening** — `.omo/plans/0-5-x-hardening.md` (overview `.omo/plans/0x-roadmap.md`).
 > **Naming (read these)**: [`terminology.zh.md`](terminology.zh.md) · [`terminology.md`](terminology.md) · [`metaphor-name-table.md`](metaphor-name-table.md).
 > **Archived PRDs / old subsystem docs**: [`archive/`](archive/) — do not treat as current direction.
-> **Last revision**: 2026-10-26（确认 G06 统一接入契约；当前实现版本不变）.
+> **Last revision**: 2026-10-27（0.5.8.dev1 工序 D 验收与部署，关闭 G18）.
 
 ---
 
@@ -19,6 +19,8 @@
 | Reviewer | `audit-cross-reference.md` vs target design | That proposal’s Acceptance |
 
 ### 0.1 Active program — 0.5.x 既有功能固化
+
+2026-10-27：`0.5.8.dev1` 工序 D 已完成并部署，关闭 G18；见[协作与调度验收](audits/2026-10-27-collaboration-hardening.md)。真实双后裔会议、兽道交接、独立调度和安全恢复均已核验。G17、G20、G21 保持工序 E，Composer 多模态门禁不随本轮打开。
 
 2026-10-27：`0.5.7.dev1` 工序 C 已完成并部署，关闭本次范围内 G12–G16；见[基因与学习验收](audits/2026-10-27-gene-hardening.md)。存量转换已完成，升级保持显式应用及真实回执确认。其余工序继续按原程序推进。
 

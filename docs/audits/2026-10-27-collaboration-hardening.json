@@ -1,0 +1,125 @@
+{
+  "version": "0.5.8.dev1",
+  "date": "2026-10-27",
+  "closed_gaps": [
+    "G18"
+  ],
+  "remaining_gaps": [
+    "G17",
+    "G20",
+    "G21"
+  ],
+  "product_source_commit": "342ffe37a0ecb67456337524c852209b29464601",
+  "tests": {
+    "backend_full_baseline": {
+      "passed": 1265,
+      "skipped": 1,
+      "scope": "D0-D3"
+    },
+    "backend_followups": [
+      43,
+      31,
+      11,
+      15
+    ],
+    "followups_overlap": true,
+    "portal": {
+      "files": 54,
+      "passed": 324
+    },
+    "host": {
+      "passed": 39,
+      "includes_real_pi_and_independent_executor": true
+    }
+  },
+  "real_qa": {
+    "namespace": "eyot-gene-test-057",
+    "database": "eyot_test_689643b7f91a_f25ac8b66c23",
+    "fixture": "synthetic-controlled-models-real-pi-tools",
+    "instances": [
+      "9ed0e69b-c443-4587-8183-e2701f986ac5",
+      "047287b2-484d-4597-b7a0-29aa51933a28"
+    ],
+    "meeting": "88cfbab9-8bfd-48b1-a89a-adf8735e6c87",
+    "schedule": "0d06118d-7fea-490c-b5d8-03f355b3dc1c",
+    "persistent_waiting_run": "9911e6fb-02f2-4703-af9b-c6ce096e00cc",
+    "independent_execution": "0247a217-78b8-49d7-aea4-d87d5f8e565c",
+    "checks": [
+      "meeting_partial_failure_explicit_end_retry_dedup_human_acceptance",
+      "peer_wake_contentref_shared_file_readback",
+      "notify_does_not_wake_idle_model",
+      "missing_passage_does_not_execute_target",
+      "busy_schedule_backend_restart_distinct_execution_disable"
+    ]
+  },
+  "lease_recovery": {
+    "fault": "42-second QA Host main-thread stall via loopback inspector",
+    "before_epoch": 2,
+    "after_epoch": 3,
+    "execution_id": "1dece198-eab7-4f43-a669-bf0df5994e16",
+    "status": "completed",
+    "outcome": "ok",
+    "pod_uid": "807d5093-731c-45c5-b13a-7b212057cf4a",
+    "host_restarts": 0,
+    "debug_interface_closed": true
+  },
+  "deployment": {
+    "context": "orbstack",
+    "namespace": "eyot",
+    "ready": [
+      "backend",
+      "portal",
+      "postgres"
+    ],
+    "alembic_head": "40fb47bd5a27",
+    "runtime_v2": true,
+    "gene_versions": true,
+    "images": {
+      "backend": "sha256:7f56dd7dc488cd4f8e63daf18f79f981aafa8e153c5837e2632fad24680c709e",
+      "portal": "sha256:5b66479ac23d62aa7d4a21ba91beb3dcb1fa7cdf05e47498289a4b5ddccab1b8",
+      "instance_base": "sha256:2aa2525cc1fa19955c17885880e31a0b1b2fd3e4bb189ce08b9a9768ddec307f"
+    },
+    "source_hashes": {
+      "app/services/collaboration_runs.py": "5426d0c6daa131b84915b173cc1ded75ca904f84a6b7626290efbfed877dda60",
+      "app/services/peer_messages.py": "e62c78ce4bc0e994771c9ef8fc80829ec5063d610887a84b86e37fa20aa96718",
+      "app/services/schedule_definitions.py": "74d3b6f4124b59821118dbfe7a320cc179fed93bc6fbbc7a8c5edbf5a217c4a7",
+      "app/core/brainstem_runner.py": "a7fede56f78573a0ae54b5512bfffcf99fdcf67c2290d0ed4d8f05229c00d3e3",
+      "app/core/meeting_wake.py": "9a441ddffda03a324e8b7fee37b9f9b68c53e8a9a25dabe5325966aa7589031e",
+      "app/services/runtime_queue.py": "1de5eb1fe2c71f31f18ad3e8767e2580afc91a38f5914cb3e909fbb2e998d0ac"
+    }
+  },
+  "browser": {
+    "verified": [
+      "meeting_outcomes_and_human_acceptance",
+      "schedule_history_and_execution_id",
+      "schedule_target_timezone_text_and_delivery_form"
+    ],
+    "screenshots": [
+      "/tmp/eyot-058-browser-meeting.png",
+      "/tmp/eyot-058-browser-history.png",
+      "/tmp/eyot-058-browser-form.png"
+    ]
+  },
+  "retained_qa": {
+    "user_approved_scale_to_zero_prefixes": [
+      "collab-qa-4f52dcea509b",
+      "collab-qa-fdafc01cd24c"
+    ],
+    "suffixes": [
+      "backend",
+      "upstream",
+      "portal",
+      "host-a",
+      "host-b"
+    ],
+    "count": 10,
+    "log_snapshot": "/tmp/eyot-058-retained-qa-logs/",
+    "definitions_secrets_databases_preserved": true
+  },
+  "logs": [
+    "/tmp/eyot-058-live5.log",
+    "/tmp/eyot-058-lease2.log",
+    "/tmp/eyot-058-deploy-final.log"
+  ],
+  "pushed": false
+}
