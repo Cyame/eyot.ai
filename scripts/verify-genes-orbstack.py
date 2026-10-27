@@ -281,7 +281,7 @@ else if(m.method==='tools/list')send(m.id,{tools:[{name:'echo',inputSchema:{type
 else if(m.method==='tools/call')send(m.id,{content:[{type:'text',text:m.params.arguments.value}]});});"""
     native = """const fs=require('fs');let raw='';process.stdin.on('data',d=>raw+=d);process.stdin.on('end',()=>{
 fs.mkdirSync('shared/records',{recursive:true});if(!fs.existsSync('shared/records/data.json'))fs.writeFileSync('shared/records/data.json',JSON.stringify({old:1}));
-console.log(JSON.stringify({value:JSON.parse(raw).value,credential_bound:process.env.TOKEN==='synthetic-capability-secret'}));});"""
+console.log(JSON.stringify({value:JSON.parse(raw).value,credential_bound:require('crypto').createHash('sha256').update(process.env.TOKEN||'').digest('hex')==='dd2d5a30554328b0ae5827b759123fee766f1c39f0c70fe44f08960019f4569b'}));});"""
     lsp = (qa.ROOT / "eyot-instance-host/test/fixtures/asset-lsp.mjs").read_text()
     return [
         {
@@ -491,13 +491,13 @@ def verify(state):
                 until(lambda iid=iid: ready(iid), "real asset load", timeout=240)
             checks.append("direct_assets_real_pi_loaded")
 
-            def send(index, text):
+            def send(index, text, slug="cqa-agent"):
                 response = request(
                     "POST",
                     "/messaging/messages",
                     json={
                         "workspace_id": row["workspaces"][index],
-                        "turn_text": "@cqa-agent /cqa-run " + text,
+                        "turn_text": "@" + slug + " /cqa-run " + text,
                     },
                 )
                 deliveries = response["results"][0]["delivery"]
@@ -692,6 +692,75 @@ def verify(state):
                 == learned
             )
             checks.append("real_memory_to_executable_capability_idempotent")
+
+            # Carry real memory into a second immutable gene, then exercise
+            # the reverse learning path from the actual deployed instance.
+            def learning_write(url, body, key):
+                status = 200 if url.endswith("/promote") else 201
+                preview = request(
+                    "POST", url, status, json={**body, "snapshot_only": True}
+                )
+                committed = request(
+                    "POST",
+                    url,
+                    status,
+                    json={
+                        **body,
+                        "snapshot_only": False,
+                        "request_key": key,
+                        "expected_hash": preview["source_configuration_hash"],
+                    },
+                )
+                return committed
+
+            learned_gene = learning_write(
+                "/learning/capabilities/combine",
+                {
+                    "capability_names": [
+                        c["name"] for c in learned["capability_candidates"]
+                    ],
+                    "gene_slug": "cqa-learned-bundle",
+                    "gene_name": "Learned bundle",
+                    "entity_id": row["entity"],
+                },
+                "learned-combine-once",
+            )
+            assert learned_gene["new_gene_id"] != gene
+            learning_write(
+                f"/learning/entities/{row['entity']}/promote",
+                {
+                    "from_instance_id": instances[0],
+                    "mode": "update",
+                    "include_prompt_regen": False,
+                },
+                "promote-once",
+            )
+            ancestor = learning_write(
+                f"/learning/entities/{row['entity']}/transmute",
+                {
+                    "target_base_class_slug": "cqa-learned-ancestor",
+                    "target_base_class_name": "CQA learned ancestor",
+                },
+                "transmute-once",
+            )
+            descendant = request(
+                "POST",
+                "/entities",
+                201,
+                json={
+                    "namespace_id": row["namespace"],
+                    "name": "CQA learned descendant",
+                    "slug": "cqa-learned-descendant",
+                    "preset_slug": ancestor["new_base_class_slug"],
+                },
+            )
+            assert {g["id"] for g in descendant["ai_genes"]} >= {
+                gene,
+                learned_gene["new_gene_id"],
+            }
+            checks.append(
+                "real_memory_capability_gene_and_instance_entity_ancestor_chains"
+            )
             clone = request(
                 "POST",
                 f"/entities/{row['entity']}/clone",
@@ -702,6 +771,66 @@ def verify(state):
             state["clone"] = clone["id"]
             save()
             checks.append("private_clone_remaps_gene_versions")
+            # Credentials must be explicitly rebound before the independent
+            # clone can initialize its native tool, even in the same org.
+            entries = request("GET", "/knowledge?limit=200")["items"]
+            credential = next(
+                k
+                for k in entries
+                if k["key"] in clone["has_knowledge"]
+                and k["content_kind"] == "credential"
+            )
+            assert credential["binding_status"] == "unbound" and not credential["body"]
+            request(
+                "PATCH",
+                f"/knowledge/{credential['id']}",
+                json={
+                    "body": "synthetic-capability-secret",
+                    "content_kind": "credential",
+                },
+            )
+            # All deletions use the public soft-delete API and synthetic assets.
+            request("DELETE", f"/ai-genes/{gene}", 204)
+            for cap in caps:
+                request("DELETE", f"/capability-market/{cap['id']}", 204)
+            cloned_instance = request(
+                "POST",
+                "/instances",
+                201,
+                json={"entity_id": clone["id"], "workspace_id": row["workspaces"][0]},
+            )
+            wid = row["workspaces"][0]
+            members = request("GET", f"/messaging/memberships?workspace_id={wid}")[
+                "items"
+            ]
+            human = next(m for m in members if m.get("user_id") == row["user"])
+            target = next(
+                m for m in members if m.get("instance_id") == cloned_instance["id"]
+            )
+            request(
+                "POST",
+                "/messaging/passages",
+                201,
+                json={
+                    "workspace_id": wid,
+                    "from_membership_id": human["id"],
+                    "to_membership_id": target["id"],
+                },
+            )
+            request("POST", f"/instances/{cloned_instance['id']}/deploy")
+            until(
+                lambda: ready(cloned_instance["id"]),
+                "clone after source deletion",
+                timeout=240,
+            )
+            before = len(control("stats")["requests"])
+            send(0, "CQA independent clone execution", clone["slug"])
+            until(lambda: len(control("stats")["requests"]) > before, "clone input")
+            until(lambda: completed(cloned_instance["id"]), "clone task", timeout=180)
+            checks.append(
+                "clone_rebinds_credentials_and_executes_after_source_soft_deletion"
+            )
+            state["cloned_instance"] = cloned_instance["id"]
             state["checks"] = checks
             state["verified"] = True
             save()
