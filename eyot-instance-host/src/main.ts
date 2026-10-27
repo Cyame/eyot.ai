@@ -1,6 +1,6 @@
 /** Instance Host: authenticated neutral transport and one owned executor. */
 import http from 'node:http';
-import https from 'node:https';
+import { createRuntimeApi } from './runtime-http.js';
 import { PiAdapter } from './pi-adapter.js';
 import { RuntimeSession } from './runtime-session.js';
 import { RuntimeJournal } from './runtime-journal.js';
@@ -22,25 +22,7 @@ async function main(): Promise<void> {
   materializeAgentBundle(workspace, message => console.log('[host]', message));
   const journal = new RuntimeJournal(join(workspace, '.eyot'));
   const adapter = new PiAdapter(workspace, {}, undefined, journal);
-  const api = async (path: string, body?: unknown): Promise<unknown> => {
-    const url = new URL(`${apiUrl.replace(/\/$/, '')}/api/v1${path}`);
-    const transport = url.protocol === 'https:' ? https : http;
-    return new Promise((resolve, reject) => {
-      const request = transport.request(url, { method: body === undefined ? 'GET' : 'POST', agent: false,
-        headers: { 'Content-Type': 'application/json', 'X-Eyot-Instance-Id': instanceId,
-                   Authorization: `Bearer ${proxyToken}` } }, response => {
-        let content = '';
-        response.on('data', chunk => { content += chunk; if (content.length > 1048576) request.destroy(new Error('runtime.response_too_large')); });
-        response.on('end', () => {
-          if ((response.statusCode || 500) >= 400) { reject(new Error(`runtime.tool_http_${response.statusCode}`)); return; }
-          try { resolve(JSON.parse(content)); } catch (error) { reject(error); }
-        });
-      });
-      request.setTimeout(15000, () => request.destroy(new Error('runtime.tool_timeout')));
-      request.on('error', reject);
-      request.end(body === undefined ? undefined : JSON.stringify(body));
-    });
-  };
+  const api = createRuntimeApi(apiUrl, instanceId, proxyToken);
   let session: RuntimeSession;
   const tunnel = new TunnelClient({ apiUrl, instanceId, proxyToken,
     tunnelUrlOverride: process.env.EYOT_TUNNEL_URL,
