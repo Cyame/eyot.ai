@@ -42,3 +42,35 @@ async def test_configuration_receipt_checks_owner_and_exact_snapshot(session, in
     await receipt(state.owner_epoch, "new")
     assert instance.active_hash == "new"
     assert instance.runtime_config["configuration_status"] == "applied"
+
+
+@pytest.mark.asyncio
+async def test_bundle_hash_survives_prompt_autoflush(session, instance_factory, monkeypatch):
+    import json
+
+    from app.core.config import settings
+    from app.services.deploy_service import _build_agent_bundle
+
+    instance = await instance_factory()
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+
+    async def config(*args, **kwargs):
+        return {"default_capabilities": [], "required_knowledge": []}
+
+    async def knowledge(*args, **kwargs):
+        return {"documents": [], "env": {}, "credential_payload": {}}
+
+    async def prompt(*args, **kwargs):
+        await session.flush()
+        return "Synthetic test prompt"
+
+    monkeypatch.setattr("app.core.overlay.resolve_instance_agent_config", config)
+    monkeypatch.setattr("app.core.knowledge_spawn.build_knowledge_snapshot", knowledge)
+    monkeypatch.setattr("app.core.prompt_compose.compose_system_prompt_with_world_hub", prompt)
+    bundle = await _build_agent_bundle(session, instance.id)
+    expected = json.loads(bundle["assets.json"])
+    await session.flush()
+    await session.refresh(instance)
+    assert instance.runtime_config["desired_hash"] == expected["configuration_hash"]
+    assert instance.runtime_config["asset_hash"] == expected["content_hash"]
+    assert instance.runtime_config["configuration_status"] == "pending"

@@ -236,6 +236,9 @@ async def _build_agent_bundle(db: AsyncSession, instance_id: str) -> dict[str, s
         snapshot_hash = content_hash({"agent_config": agent_config, "knowledge": runtime_config["knowledge"],
                                      "assets": bundle["content_hash"]})
         bundle["configuration_hash"] = snapshot_hash
+        # Prompt composition can autoflush the first snapshot assignment above.
+        # Replace the JSON value instead of mutating that already-persisted dict.
+        runtime_config = dict(runtime_config)
         runtime_config["desired_hash"] = snapshot_hash
         runtime_config["asset_hash"] = bundle["content_hash"]
         runtime_config["configuration_status"] = "pending"
