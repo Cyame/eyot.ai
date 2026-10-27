@@ -232,22 +232,27 @@ def verify(state):
             meeting = request("POST", "/meetings", expected=201, json=body)
             mid = meeting["id"]
             request("POST", f"/meetings/{mid}/start")
-            meeting = until(lambda: (m if (m := request("GET", f"/meetings/{mid}"))["execution_status"] == "partial_failure"
-                                    and all(p["run"]["status"] in {"completed", "failed"} for p in m["participants"]) else None),
-                            "real participant outcomes")
+            def participants_finished():
+                value = request("GET", f"/meetings/{mid}")
+                finished = all(p["run"]["status"] in {"completed", "failed"} for p in value["participants"])
+                return value if value["execution_status"] == "partial_failure" and finished else None
+
+            meeting = until(participants_finished, "real participant outcomes")
             request("POST", f"/meetings/{mid}/end")
             request("POST", f"/meetings/{mid}/review", expected=409, json={"status": "accepted"})
             failed = next(p["run"] for p in meeting["participants"] if p["run"]["status"] == "failed")
             resumed = request("POST", f"/instances/{b['instance']}/resume", expected=202)
             until(lambda: request("GET", f"/instances/{b['instance']}/control-requests/"
-                                  f"{resumed['control_request_id']}")["control_status"] == "applied", "explicit failed-host resume")
+                                  f"{resumed['control_request_id']}")["control_status"] == "applied",
+                  "explicit failed-host resume")
             retry_key = secrets.token_hex(16)
             rerun = request("POST", f"/collaboration-runs/{failed['id']}/retry", expected=201,
                             json={"idempotency_key": retry_key})
             replay = request("POST", f"/collaboration-runs/{failed['id']}/retry", expected=201,
                              json={"idempotency_key": retry_key})
             assert rerun["id"] == replay["id"]
-            until(lambda: request("GET", f"/meetings/{mid}")["execution_status"] == "completed", "explicit participant rerun")
+            until(lambda: request("GET", f"/meetings/{mid}")["execution_status"] == "completed",
+                  "explicit participant rerun")
             accepted = request("POST", f"/meetings/{mid}/review", json={"status": "accepted"})
             assert accepted["status"] == "ended" and accepted["review_status"] == "accepted"
             results["meeting"] = mid
@@ -275,11 +280,13 @@ def verify(state):
             held_execution = until(lambda: status(a).get("active_execution_id"), "held execution identity")
             schedule = request("POST", f"/central-hubs/{fixture['workspace']}/brainstem/schedules", expected=201,
                 json={"name": "DQA independent", "cron_expr": "* * * * *", "timezone": "Asia/Shanghai",
-                      "target_entity_id": a["entity"], "action_payload": {"text": "DQA-SCHEDULE", "delivery_mode": "wake"}})
+                      "target_entity_id": a["entity"],
+                      "action_payload": {"text": "DQA-SCHEDULE", "delivery_mode": "wake"}})
             sid = schedule["id"]
 
             def runs():
-                return request("GET", f"/collaboration-runs?workspace_id={fixture['workspace']}&schedule_id={sid}")["items"]
+                path = f"/collaboration-runs?workspace_id={fixture['workspace']}&schedule_id={sid}"
+                return request("GET", path)["items"]
 
             waiting = until(lambda: (items[0] if (items := runs()) and items[0]["status"] == "due" else None),
                             "scheduled task waits for busy pi", timeout=150)
@@ -305,11 +312,13 @@ def verify(state):
             until(lambda: status(a).get("runtime_ready"), "real pi ready after backend restart")
             resume = request("POST", f"/instances/{a['instance']}/resume", expected=202)
             until(lambda: request("GET", f"/instances/{a['instance']}/control-requests/"
-                                  f"{resume['control_request_id']}")["control_status"] == "applied", "resume original execution")
+                                  f"{resume['control_request_id']}")["control_status"] == "applied",
+                  "resume original execution")
             completed = until(lambda: next((run for run in runs() if run["status"] == "completed"), None),
                               "independent task completes after restart")
             assert completed["execution_id"] != held_execution and not completed["result"]["shared_execution"]
-            response = client.patch(f"/central-hubs/{fixture['workspace']}/brainstem/schedules/{sid}", json={"enabled": False})
+            response = client.patch(f"/central-hubs/{fixture['workspace']}/brainstem/schedules/{sid}",
+                                    json={"enabled": False})
             assert response.status_code == 200 and not response.json()["enabled"]
             reviewed = client.post(f"/collaboration-runs/{completed['id']}/review", json={"status": "accepted"})
             assert reviewed.status_code == 200 and reviewed.json()["review_status"] == "accepted"
