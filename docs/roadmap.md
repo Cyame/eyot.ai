@@ -20,6 +20,8 @@
 
 ### 0.1 Active program — 0.5.x 既有功能固化
 
+2026-10-27：`0.5.7.dev1` 工序 C 已完成并部署，关闭本次范围内 G12–G16；见[基因与学习验收](audits/2026-10-27-gene-hardening.md)。存量转换已完成，升级保持显式应用及真实回执确认。其余工序继续按原程序推进。
+
 Version track is **0.x** (pre-1.0; first official tag is **1.0**). Already delivered: **0.4.x ≈ v4 functional closure**, **0.5.0–0.5.3 = v5** (naming → definition → UIUX → visual; G7 closed 2026-08-25).
 
 Current work is not a pre-opened slice number. It is running shipped surfaces against the design SoT. The next `0.5.N` / `0.5.N.devM` is opened by the user with a **temporary change + proposal**.
