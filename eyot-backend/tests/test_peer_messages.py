@@ -89,3 +89,27 @@ async def test_opposite_peer_sends_serialize_without_deadlock(session, instance_
     results = await asyncio.wait_for(asyncio.gather(send(0), send(1)), timeout=10)
     assert len({r["input_id"] for r in results}) == 2
     assert len(list(await session.scalars(select(InstanceInjectQueue)))) == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_target_locks_share_peer_order(session, instance_factory):
+    from app.services.collaboration_runs import lock_targets
+
+    a, b, states, runs, slugs, _ = await peers(session, instance_factory)
+    await session.commit()
+    factory = async_sessionmaker(session.bind, expire_on_commit=False)
+
+    async def batch():
+        async with factory() as db:
+            await lock_targets(db, [(b.workspace_id, b.entity_id), (a.workspace_id, a.entity_id)])
+            await asyncio.sleep(0.05)
+            await db.commit()
+
+    async def peer():
+        async with factory() as db:
+            await send_peer(db, a.id, states[0].owner_epoch, runs[0].id, str(uuid4()),
+                            {"target_entity": slugs[1], "text": "concurrent batch", "delivery_mode": "notify"})
+            await db.commit()
+
+    await asyncio.wait_for(asyncio.gather(batch(), peer()), timeout=10)
+    assert len(list(await session.scalars(select(InstanceInjectQueue)))) == 1

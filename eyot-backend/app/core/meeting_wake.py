@@ -6,12 +6,18 @@ from app.core.events import emit
 from app.models.instance import Instance
 from app.models.loop_state import InstanceLoopState
 from app.models.workspace import Membership
-from app.services.collaboration_runs import dispatch_run, new_run
+from app.services.collaboration_runs import dispatch_run, lock_targets, new_run
 from app.services.schedule_definitions import user_source
 
 
 async def wake_meeting_participants(db, meeting, participants, *, actor_user_id=None):
     source_id = await user_source(db, meeting.workspace_id, actor_user_id or meeting.created_by_user_id)
+    targets = list(await db.scalars(select(Instance.entity_id).join(
+        Membership, Membership.instance_id == Instance.id,
+    ).where(Membership.id.in_([p.membership_id for p in participants]),
+            Membership.deleted_at.is_(None), Instance.deleted_at.is_(None),
+            Instance.workspace_id == meeting.workspace_id)))
+    await lock_targets(db, [(meeting.workspace_id, entity_id) for entity_id in targets])
     for participant in participants:
         membership = await db.get(Membership, participant.membership_id)
         instance = await db.get(Instance, membership.instance_id) if membership and membership.instance_id else None

@@ -7,7 +7,7 @@ Runtime event ingestion never acquires a business-run or schedule lock.
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 
 from app.core.errors import EyotError
 from app.core.events import emit
@@ -52,6 +52,15 @@ async def stop_run(db, run, status, code):
                resource_id=run.id, payload={"workspace_id": run.workspace_id, "status": status,
                                             "error_code": code}, session=db)
     await db.flush()
+
+
+async def lock_targets(db, pairs):
+    """Use one Instance order for batch dispatch and opposite peer sends."""
+    targets = [(workspace, entity) for workspace, entity in pairs if entity]
+    if targets:
+        list(await db.scalars(select(Instance).where(
+            tuple_(Instance.workspace_id, Instance.entity_id).in_(targets), Instance.deleted_at.is_(None),
+        ).order_by(Instance.id).with_for_update()))
 
 
 async def cancel_due(db, *, schedule_id=None, meeting_id=None, code="collaboration.cancelled"):
@@ -186,6 +195,7 @@ async def advance_runs(db, *, limit=100):
         CollaborationRun.status.in_(ACTIVE_RUN_STATUSES), CollaborationRun.deleted_at.is_(None),
     ).order_by(CollaborationRun.updated_at, CollaborationRun.id).limit(limit)
         .with_for_update(skip_locked=True)))
+    await lock_targets(db, [(run.workspace_id, run.entity_id) for run in rows])
     for run in rows:
         await refresh_run(db, run)
         await dispatch_run(db, run)
