@@ -95,3 +95,17 @@ async def test_credential_api_never_returns_plaintext_or_ciphertext(client, sess
         assert entry.credential_encrypted not in result.text
     denied = client.patch(f"/api/v1/knowledge/{entry_id}", headers=headers, json={"content_kind": "content"})
     assert denied.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_system_convention_seeds_are_content_without_classifying_user_rows(session):
+    from app.core.knowledge import ensure_knowledge_seeds
+    rows = await ensure_knowledge_seeds(session)
+    row = next(iter(rows.values()))
+    row.content_kind = "unclassified"
+    user_row = KnowledgeEntry(key="user-unclassified", title="User", body="Not inferred", scope="system")
+    session.add(user_row)
+    await session.flush()
+    refreshed = await ensure_knowledge_seeds(session)
+    assert all(entry.content_kind == "content" for entry in refreshed.values())
+    assert user_row.content_kind == "unclassified"

@@ -240,6 +240,7 @@ async def ensure_knowledge_seeds(db: AsyncSession) -> dict[str, KnowledgeEntry]:
                 title=seed["title"],
                 body=seed["body"],
                 scope="system",
+                content_kind="content",
             )
             db.add(entry)
             await db.flush()
@@ -249,5 +250,6 @@ async def ensure_knowledge_seeds(db: AsyncSession) -> dict[str, KnowledgeEntry]:
             # text so a definition change ships without a data migration.
             existing.title = seed["title"]
             existing.body = seed["body"]
+            existing.content_kind = "content"
             out[seed["key"]] = existing
     return out
