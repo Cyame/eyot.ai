@@ -53,6 +53,7 @@ class RestartOutcome:
     restarted_at: str
     record_id: str | None = None
     deploy_started: bool = False
+    upgrade_id: str | None = None
 
 
 async def restart_instance_runtime(
@@ -73,6 +74,20 @@ async def restart_instance_runtime(
     pipeline is started. If the deploy kick-off raises, the instance is
     marked ``failed``.
     """
+    from app.services.config_upgrades import consumer_gate, reject
+    if await consumer_gate(db, instance.id):
+        raise reject("consumer_busy", "Use the active upgrade to coordinate this restart")
+    from app.core.config import settings
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from uuid import uuid4
+
+        from app.services.config_upgrades import apply, create, preview
+        plan = await preview(db, entity.id, {}, instance.id)
+        row = await create(db, plan, actor=triggered_by, key=str(uuid4()), expected_hash=plan["preview_hash"])
+        await apply(db, row)
+        await db.commit()
+        return RestartOutcome(old_hash=instance.active_hash, new_hash=None, status_after="pending",
+                              restarted_at=datetime.now(timezone.utc).isoformat(), upgrade_id=row.id)
     was_running = instance.status == InstanceStatus.running.value
     if was_running:
         await svc_scale_instance_runtime(instance.id, 0)

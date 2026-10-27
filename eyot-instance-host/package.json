@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Eyot Instance Host — Tunnel WS client + pi --mode rpc bridge",
   "scripts": {
-    "build": "tsc -p tsconfig.json && cp src/managed-extension.mjs dist/managed-extension.mjs",
+    "build": "tsc -p tsconfig.json && cp src/managed-extension.mjs src/migration-runner.mjs dist/",
     "start": "node dist/main.js",
     "dev": "tsx src/main.ts",
     "test": "tsx --test test/*.test.ts"

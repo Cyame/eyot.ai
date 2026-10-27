@@ -104,7 +104,9 @@ async def enqueue_inject(
     # during a pause or between coordinator ticks must hold its execution open.
     if req.delivery_mode != "notify" and req.kind not in {"gene_inject", "capability_inject"}:
         run = await active_execution(session, instance_id)
-        if run:
+        from app.services.config_upgrades import consumer_gate
+        gate = await consumer_gate(session, instance_id)
+        if run and not gate:
             row.execution_id = run.id
             if run.status == "finalizing":
                 run.status = "running"

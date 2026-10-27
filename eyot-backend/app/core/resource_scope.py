@@ -33,6 +33,7 @@ def resource_models():
     from app.models.base_class import BaseClass
     from app.models.capability_market import CapabilityMarketEntry
     from app.models.central_hub import BrainstemSchedule, CentralHub, FornixFile, FrontalLobeKanban, Vault, VaultEntry
+    from app.models.config_upgrade import ConfigUpgrade
     from app.models.deploy_record import DeployRecord
     from app.models.entity import Entity
     from app.models.instance import Instance
@@ -46,6 +47,7 @@ def resource_models():
     from app.models.workspace import Membership, Passage, Workspace
 
     return {
+        "config_upgrade": ConfigUpgrade,
         "organization": Organization,
         "namespace": Namespace,
         "workspace": Workspace,
@@ -104,7 +106,7 @@ async def load_resource_scope(
         return await load_resource_scope(db, "central_hub", row.central_hub_id, include_deleted=include_deleted)
     if kind == "deploy_record":
         return await load_resource_scope(db, "instance", row.instance_id, include_deleted=include_deleted)
-    if kind in {"memory", "memory_entry"}:
+    if kind in {"memory", "memory_entry", "config_upgrade"}:
         return await load_resource_scope(db, "entity", row.entity_id, include_deleted=include_deleted)
     if kind == "instance" and not include_deleted:
         habitat = await load_resource_scope(db, "workspace", row.workspace_id)

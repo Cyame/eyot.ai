@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import traceback
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import uvicorn
 from fastapi import FastAPI
@@ -83,6 +83,11 @@ async def lifespan(app: FastAPI):
                 await supervisor.rehydrate(rehydrate_session)
     except Exception:
         logger.opt(exception=True).warning("Harness supervisor init failed; continuing without rehydrate")
+
+    upgrade_coordinator = None
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.services.upgrade_driver import run_upgrade_coordinator
+        upgrade_coordinator = asyncio.create_task(run_upgrade_coordinator())
 
     runtime_coordinator = None
     if settings.EYOT_RUNTIME_V2_ENABLED:
@@ -180,6 +185,10 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.opt(exception=True).error("Failed to emit system.shutdown event")
 
+    if upgrade_coordinator:
+        upgrade_coordinator.cancel()
+        with suppress(asyncio.CancelledError):
+            await upgrade_coordinator
     if runtime_coordinator:
         runtime_coordinator.cancel()
         try:

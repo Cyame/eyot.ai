@@ -198,7 +198,12 @@ async def _build_agent_bundle(db: AsyncSession, instance_id: str) -> dict[str, s
     if entity is None or entity.deleted_at is not None:
         return {}
 
-    agent_config = await resolve_instance_agent_config(db, entity)
+    frozen = (instance.runtime_config or {}).get("upgrade_snapshot")
+    agent_config = frozen["agent_config"] if frozen else await resolve_instance_agent_config(db, entity)
+    if not frozen and (instance.runtime_config or {}).get("gene_version_overrides"):
+        from app.core.effective_config import apply_instance_gene_overrides
+        agent_config = await apply_instance_gene_overrides(
+            db, agent_config, instance.runtime_config["gene_version_overrides"])
     # Persist latest resolve onto instance for API consumers.
     runtime_config = dict(instance.runtime_config or {})
     runtime_config["agent_config"] = agent_config
@@ -207,7 +212,8 @@ async def _build_agent_bundle(db: AsyncSession, instance_id: str) -> dict[str, s
     if settings.EYOT_GENE_VERSIONS_ENABLED:
         from app.core.knowledge_spawn import build_knowledge_snapshot
 
-        runtime_config["knowledge"] = await build_knowledge_snapshot(db, instance, entity)
+        runtime_config["knowledge"] = (
+            frozen["knowledge"] if frozen else await build_knowledge_snapshot(db, instance, entity))
     instance.runtime_config = runtime_config
 
     system_md = await compose_system_prompt_with_world_hub(
@@ -547,6 +553,7 @@ async def deploy_instance(
 async def deploy_existing_instance(
     instance_id: str,
     *,
+    upgrade_id: str | None = None,
     image_version: str | None = None,
     cpu_request: str = "100m",
     cpu_limit: str = "500m",
@@ -567,6 +574,10 @@ async def deploy_existing_instance(
     if instance is None or instance.deleted_at is not None:
         raise ValueError(f"Instance '{instance_id}' not found")
 
+    from app.services.config_upgrades import consumer_gate, reject
+    gate = await consumer_gate(db, instance_id)
+    if gate and gate.upgrade_id != upgrade_id:
+        raise reject("consumer_busy", "This deployment is reserved by a coordinated upgrade")
     image_version = image_version or ENGINE_VERSION
     from app.models.entity import Entity
 
@@ -590,6 +601,9 @@ async def deploy_existing_instance(
     db.add(record)
     await db.flush()
     record_id = record.id
+    if upgrade_id:
+        instance.runtime_config = {**(instance.runtime_config or {}), "upgrade_deploy_record": record_id,
+                                   "upgrade_id": upgrade_id}
     agent_bundle = await _build_agent_bundle(db, instance_id)
     ctx = _DeployContext(
         record_id=record_id,
@@ -810,7 +824,9 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
                 instance.status = InstanceStatus.failed.value
             await db.commit()
         try:
-            await teardown_instance_namespace(ctx.instance_id)
+            # Retain migration backups and failed Pods for coordinated upgrades.
+            if instance is None or not (instance.runtime_config or {}).get("upgrade_id"):
+                await teardown_instance_namespace(ctx.instance_id)
         except Exception:  # noqa: BLE001
             logger.exception(
                 "teardown after deploy fail ignored instance_id=%s", ctx.instance_id

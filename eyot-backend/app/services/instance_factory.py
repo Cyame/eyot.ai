@@ -148,6 +148,11 @@ async def create_introduced_instance(
         runtime_config["knowledge"] = knowledge_payload
     consistency_warning = await check_knowledge_consistency(db, entity)
 
+    from app.core.config import settings
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.services.config_upgrades import assert_workspace_available
+        await assert_workspace_available(db, workspace_id)
+        active_hash = None
     instance = Instance(
         entity_id=entity_id,
         workspace_id=workspace_id,

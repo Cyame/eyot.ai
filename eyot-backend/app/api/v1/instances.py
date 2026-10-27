@@ -861,6 +861,11 @@ async def batch_restart_instances(
         x_organization_id=x_organization_id,
     )
 
+    from app.services.config_upgrades import consumer_gate, reject
+    for item in instances:
+        await require_workspace_permission(db, current_user.user_id, item.workspace_id, "can_operate_workspace")
+        if await consumer_gate(db, item.id):
+            raise reject("consumer_busy", "A batch member is reserved by an upgrade")
     # 3. Reject batch if any instance is running.
     running = [i.id for i in instances if i.status == InstanceStatus.running.value]
     if running:

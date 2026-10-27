@@ -116,9 +116,16 @@ async def claim_inputs(db: AsyncSession, instance_id: str, owner_epoch: int, *, 
     eligible = [r for r in rows if r.available_at <= now and (
         r.status == "pending" or not r.lease_until or r.lease_until <= now)]
     run = await active_execution(db, instance_id)
+    from app.services.config_upgrades import consumer_gate
+    gate = await consumer_gate(db, instance_id)
+    if gate:
+        # Drain only inputs already accepted into the old execution. New inputs
+        # remain durable and retain the normal B expiry semantics.
+        eligible = [r for r in eligible if r.execution_id == gate.execution_id and
+                    gate.execution_id is not None and r.input_sequence <= gate.cutoff_sequence]
     can_start = next((r for r in eligible if r.kind not in {"gene_inject", "capability_inject"}
                       and r.delivery_mode != "notify" and (r.delivery_mode == "wake" or r.requires_response)), None)
-    if not run and can_start and not state.breaker_reason and state.loop_status != "paused":
+    if not gate and not run and can_start and not state.breaker_reason and state.loop_status != "paused":
         run = await create_execution(db, instance_id, root_turn_id=can_start.turn_id)
         from app.services.composer_transcript import append_composer_message
 

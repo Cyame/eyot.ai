@@ -34,6 +34,7 @@ async def ingest_event(db: AsyncSession, instance_id: str, event: RuntimeEventIn
             raise conflict("configuration_mismatch", "Asset receipt does not match the desired configuration")
         instance.active_hash = runtime["desired_hash"]
         runtime["applied_hash"] = instance.active_hash
+        runtime["applied_upgrade_id"] = runtime.get("upgrade_id")
         runtime["configuration_status"] = "applied"
         runtime["applied_owner_epoch"] = event.owner_epoch
         runtime["applied_at"] = now.isoformat()

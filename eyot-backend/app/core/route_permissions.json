@@ -870,5 +870,25 @@
   "ai_genes.create_gene_version": {
     "audience": "tenant",
     "permission": "can_manage_ai_genes"
+  },
+  "config_upgrades.preview": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "config_upgrades.create": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "config_upgrades.get": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "config_upgrades.list_upgrades": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
+  },
+  "config_upgrades.apply": {
+    "audience": "tenant",
+    "permission": "can_manage_ai_genes"
   }
 }

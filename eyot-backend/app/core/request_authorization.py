@@ -32,6 +32,7 @@ def endpoint_key(endpoint) -> str:
 
 
 REFERENCE_KINDS = {
+    "upgrade_id": "config_upgrade",
     "organization_id": "organization",
     "org_id": "organization",
     "namespace_id": "namespace",

@@ -10,6 +10,7 @@ from app.api.v1.capability_market import router as capability_market_router
 from app.api.v1.central_hubs import router as central_hubs_router
 from app.api.v1.clone import router as clone_router
 from app.api.v1.composer import router as composer_router
+from app.api.v1.config_upgrades import router as config_upgrades_router
 from app.api.v1.deploy import router as deploy_router
 from app.api.v1.entities import router as entities_router
 from app.api.v1.events import router as events_router
@@ -38,6 +39,7 @@ from app.api.v1.workspace_live_status import router as workspace_live_status_rou
 from app.api.v1.workspaces import router as workspaces_router
 
 api_router = APIRouter(prefix="/api/v1")
+api_router.include_router(config_upgrades_router)
 api_router.include_router(account_router)
 api_router.include_router(auth_router)
 api_router.include_router(ai_genes_router)

@@ -114,6 +114,7 @@ async def resolve_effective_config(db: AsyncSession, entity: Entity) -> dict:
     config = resolve_entity_config(entity, base.manifest if base else None,
                                    capabilities=assets["capabilities"], gene_refs=[g["slug"] for g in assets["genes"]])
     # No legacy JSON binding source may override the junctions.
+    config["entity_id"] = entity.id
     config["default_capabilities"] = assets["capabilities"]
     config["default_gene_refs"] = [g["slug"] for g in assets["genes"]]
     config["gene_versions"] = assets["genes"]
@@ -122,4 +123,30 @@ async def resolve_effective_config(db: AsyncSession, entity: Entity) -> dict:
         config["baseclass_slug"] = base.slug
         config["baseclass_name"] = base.display_name or base.name
     config["configuration_hash"] = content_hash({"config": config, "has_knowledge": entity.has_knowledge})
+    return config
+
+
+async def apply_instance_gene_overrides(db, config, overrides):
+    """Per-body private upgrades keep their pinned releases across later restarts."""
+    if not overrides:
+        return config
+    from app.core.capabilities import capability_to_dict
+    entity = await db.scalar(select(Entity).where(Entity.id == config["entity_id"], Entity.deleted_at.is_(None)))
+    caps = [capability_to_dict(c) for c in await db.scalars(select(CapabilityMarketEntry).join(
+        EntityCapability, EntityCapability.capability_id == CapabilityMarketEntry.id).where(
+            EntityCapability.entity_id == entity.id, EntityCapability.deleted_at.is_(None),
+            CapabilityMarketEntry.deleted_at.is_(None)))]
+    config = deepcopy(config)
+    required = set()
+    for gene in config["gene_versions"]:
+        version = await require_version(db, gene["id"], overrides.get(gene["id"], gene["version_id"]))
+        caps.extend(version.manifest.get("capabilities", []))
+        required.update(version.manifest.get("required_knowledge", []))
+        gene.update(version_id=version.id, version=version.version, content_hash=version.content_hash)
+    config["default_capabilities"] = merge_capabilities(caps)
+    for cap in config["default_capabilities"]:
+        required.update(cap.get("required_knowledge", []))
+    config["required_knowledge"] = sorted(required)
+    config.pop("configuration_hash", None)
+    config["configuration_hash"] = content_hash(config)
     return config

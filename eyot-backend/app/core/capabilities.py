@@ -548,7 +548,8 @@ async def detach_base_class_ai_gene(db: AsyncSession, *, base_class_id: str, ai_
 async def bump_entity_migration_hash(db: AsyncSession, entity: Entity) -> None:
     """Recompute and persist migration_hash for one Entity."""
     from app.core.migration_hash import compute_entity_migration_hash
-
+    from app.services.config_upgrades import assert_entity_mutable
+    await assert_entity_mutable(db, entity.id)
     entity.migration_hash = await compute_entity_migration_hash(db, entity)
     await db.flush()
 
