@@ -927,7 +927,8 @@
       "superseded": "较新的触发已替代本次待派发任务。",
       "input_missing": "任务投递记录缺失，无法确认执行。",
       "input_not_applied": "任务未获实际应用确认。",
-      "target_invalid": "目标不属于当前生境所在区域，或目标不一致。"
+      "target_invalid": "目标不属于当前生境所在区域，或目标不一致。",
+      "action_invalid": "协作动作字段无效，请检查目标、投递方式和内容。"
     }
   },
   "onboarding": {
@@ -1843,7 +1844,8 @@
         "superseded": "较新的触发已替代本次待派发任务。",
         "input_missing": "任务投递记录缺失，无法确认执行。",
         "input_not_applied": "任务未获实际应用确认。",
-        "target_invalid": "目标不属于当前生境所在区域，或目标不一致。"
+        "target_invalid": "目标不属于当前生境所在区域，或目标不一致。",
+        "action_invalid": "协作动作字段无效，请检查目标、投递方式和内容。"
       },
       "runtime": {
         "input_expired": "任务投递已过期，未确认执行。",

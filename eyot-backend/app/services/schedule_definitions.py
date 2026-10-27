@@ -1,5 +1,6 @@
 """Validate scoped schedule targets and normalize legacy Instance references."""
 
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.core.errors import EyotError
@@ -14,7 +15,10 @@ def invalid(code: str, message: str) -> EyotError:
 
 
 async def normalize_action(db, workspace_id: str, target_entity_id: str | None, value) -> tuple[str, dict]:
-    action = value if isinstance(value, ScheduleAction) else ScheduleAction.model_validate(value)
+    try:
+        action = value if isinstance(value, ScheduleAction) else ScheduleAction.model_validate(value)
+    except ValidationError as exc:
+        raise invalid("definition_invalid", "A valid task action is required") from exc
     workspace = await db.get(Workspace, workspace_id)
     candidates = {str(i) for i in (target_entity_id, action.entity_id) if i}
     if action.instance_id:

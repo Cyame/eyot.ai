@@ -1144,7 +1144,8 @@
       "superseded": "A newer trigger replaced this pending dispatch.",
       "input_missing": "The input record is missing; execution cannot be confirmed.",
       "input_not_applied": "Actual input application was not confirmed.",
-      "target_invalid": "The target is inconsistent or outside this workspace’s Namespace."
+      "target_invalid": "The target is inconsistent or outside this workspace’s Namespace.",
+      "action_invalid": "Invalid collaboration action. Check target, delivery mode and content."
     }
   },
   "onboarding": {
@@ -1842,7 +1843,8 @@
         "superseded": "A newer trigger replaced this pending dispatch.",
         "input_missing": "The input record is missing; execution cannot be confirmed.",
         "input_not_applied": "Actual input application was not confirmed.",
-        "target_invalid": "The target is inconsistent or outside this workspace’s Namespace."
+        "target_invalid": "The target is inconsistent or outside this workspace’s Namespace.",
+        "action_invalid": "Invalid collaboration action. Check target, delivery mode and content."
       },
       "runtime": {
         "input_expired": "Input delivery expired without confirmed execution.",

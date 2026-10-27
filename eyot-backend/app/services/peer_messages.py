@@ -2,8 +2,10 @@
 
 from uuid import uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.core.errors import EyotError
 from app.core.events import emit
 from app.core.inject_queue import enqueue_inject
 from app.core.passages import find_active_passage_between
@@ -17,7 +19,11 @@ from app.services.runtime_queue import input_hash
 
 
 async def send_peer(db, sender_id, owner_epoch, execution_id, operation_id, arguments):
-    action = PeerMessage.model_validate(arguments)
+    try:
+        action = PeerMessage.model_validate(arguments)
+    except ValidationError as exc:
+        raise EyotError("collaboration.action_invalid", "errors.collaboration.action_invalid",
+                        "Invalid collaboration action fields", status_code=422) from exc
     sender = await db.get(Instance, sender_id)
     workspace = await db.get(Workspace, sender.workspace_id) if sender and not sender.deleted_at else None
     if not workspace or workspace.deleted_at:

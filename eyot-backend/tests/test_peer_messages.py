@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.core.errors import ConflictError
+from app.core.errors import ConflictError, EyotError
 from app.models.entity import Entity
 from app.models.inject_queue import InstanceInjectQueue
 from app.models.workspace import Membership, Passage
@@ -48,6 +48,11 @@ async def test_peer_notification_does_not_wake_and_replay_deduplicates(session, 
     sent = await send_peer(session, a.id, states[0].owner_epoch, runs[0].id, key, arguments)
     again = await send_peer(session, a.id, states[0].owner_epoch, runs[0].id, key, arguments)
     assert sent["input_id"] == again["input_id"]
+    for invalid in ({**arguments, "delivery_mode": "broadcast"}, {**arguments, "workspace_id": str(uuid4())}):
+        with pytest.raises(EyotError) as failure:
+            await send_peer(session, a.id, states[0].owner_epoch, runs[0].id, str(uuid4()), invalid)
+        assert failure.value.status_code == 422
+    assert len(list(await session.scalars(select(InstanceInjectQueue)))) == 1
     claims = await claim_inputs(session, b.id, states[1].owner_epoch)
     assert len(claims) == 1 and claims[0]["delivery_mode"] == "notify"
     assert claims[0]["execution_id"] is None
