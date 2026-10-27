@@ -547,6 +547,7 @@ export type MeetingParticipant = {
   readonly membership_id: string;
   /** Free-form label, NOT an auth role (plan M3). */
   readonly role_in_meeting?: string | null;
+  readonly run?: CollaborationRun | null;
 };
 
 /** `POST /api/v1/meetings` + `GET /api/v1/meetings/{id}` shape. */
@@ -556,6 +557,8 @@ export type Meeting = {
   readonly title: string;
   readonly agenda: string | null;
   readonly status: MeetingStatus;
+  readonly execution_status?: string;
+  readonly review_status?: string;
   readonly scheduled_at: string;
   readonly ended_at: string | null;
   readonly created_by_user_id: string;
@@ -571,10 +574,52 @@ export type BrainstemSchedule = {
   readonly central_hub_id: string;
   readonly name: string;
   readonly cron_expr: string;
+  readonly timezone?: string;
+  readonly target_entity_id?: string | null;
+  readonly last_error_code?: string | null;
+  readonly skipped_count?: number;
   readonly action_payload: JsonObject | null;
   readonly enabled: boolean;
   readonly last_run_at: string | null;
   readonly next_run_at: string | null;
   readonly created_at: string;
   readonly updated_at: string | null;
+};
+
+export type CollaborationRun = {
+  readonly id: string;
+  readonly workspace_id: string;
+  readonly entity_id: string | null;
+  readonly schedule_id: string | null;
+  readonly meeting_participant_id: string | null;
+  readonly retry_of_id: string | null;
+  readonly status: string;
+  readonly independent: boolean;
+  readonly due_at: string;
+  readonly expires_at: string;
+  readonly instance_id: string | null;
+  readonly input_id: string | null;
+  readonly execution_id: string | null;
+  readonly configuration_hash: string | null;
+  readonly error_code: string | null;
+  readonly result: {
+    readonly report?: {
+      readonly tldr?: string;
+      readonly outcome?: string;
+      readonly changes?: readonly string[];
+      readonly validation?: readonly string[];
+      readonly blockers?: readonly string[];
+      readonly content_refs?: readonly { readonly scope: string; readonly path: string }[];
+    } | null;
+    readonly reply_text?: string;
+    readonly shared_execution?: boolean;
+    readonly recorded?: boolean;
+    readonly model_read?: boolean;
+  } | null;
+  readonly applied_at: string | null;
+  readonly ended_at: string | null;
+  readonly skipped_count: number;
+  readonly skipped_count_capped: boolean;
+  readonly review_status: string;
+  readonly created_at: string;
 };

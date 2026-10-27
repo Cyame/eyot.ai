@@ -1118,13 +1118,33 @@
       "value_required": "Required provider settings cannot be null"
     },
     "runtime": {
-      "input_expired": "Input expired",
-      "delivery_exhausted": "Delivery retries exhausted",
+      "input_expired": "Input delivery expired without confirmed execution.",
+      "delivery_exhausted": "Delivery retries were exhausted; execution was not confirmed.",
       "provider_failed": "Provider request failed",
-      "report_missing": "Execution did not submit a valid report",
-      "recovery_unsafe": "Safe recovery is unavailable; review existing results before retrying",
+      "report_missing": "The Instance did not submit a valid result report.",
+      "recovery_unsafe": "Safe recovery cannot be confirmed; manual action is required.",
       "interrupted": "Execution interrupted",
-      "passage_revoked": "Passage revoked; input was not delivered"
+      "passage_revoked": "The Passage or sender became unavailable before execution.",
+      "source_revoked": "The sender’s permission was revoked.",
+      "execution_failed": "Instance execution failed. Inspect the execution record.",
+      "task_still_active": "The previous task may still be executing and cannot be rerun yet.",
+      "review_not_ready": "Only ended, successful results can be accepted."
+    },
+    "collaboration": {
+      "target_missing": "The target Entity has no available Instance. Introduce and deploy it first.",
+      "source_revoked": "The sender is unavailable or its permission was revoked.",
+      "passage_missing": "There is no active Passage between sender and target.",
+      "awaiting_resume": "The Instance is paused or stopped; explicit resume is required.",
+      "configuration_busy": "Waiting for the Instance configuration update.",
+      "target_busy": "Waiting for the Instance to finish its current execution.",
+      "dispatch_expired": "Dispatch waited over an hour. Check the cause before rerunning.",
+      "definition_invalid": "The schedule definition is invalid and has been disabled. Check target, instructions, cron and timezone.",
+      "cancelled": "Pending dispatch was cancelled.",
+      "schedule_changed": "The schedule changed; its previous pending dispatch was cancelled.",
+      "superseded": "A newer trigger replaced this pending dispatch.",
+      "input_missing": "The input record is missing; execution cannot be confirmed.",
+      "input_not_applied": "Actual input application was not confirmed.",
+      "target_invalid": "The target is inconsistent or outside this workspace’s Namespace."
     }
   },
   "onboarding": {
@@ -1753,5 +1773,88 @@
     "publish": "Publish version",
     "published": "Published {{version}}. Ready to preview an upgrade.",
     "systemReadonly": "System genes are read only. Clone first."
+  },
+  "collaboration": {
+    "status": {
+      "due": "Waiting to dispatch",
+      "dispatched": "Dispatched; awaiting application",
+      "applied": "Executing",
+      "completed": "Execution succeeded",
+      "blocked": "Blocked",
+      "failed": "Execution failed",
+      "cancelled": "Dispatch cancelled",
+      "recorded": "Notification recorded",
+      "not_started": "Not started",
+      "not_required": "No automatic execution required",
+      "in_progress": "Participants executing",
+      "partial_failure": "Some participants failed"
+    },
+    "review": {
+      "unreviewed": "Not reviewed",
+      "accepted": "Accepted by reviewer",
+      "rejected": "Rejected by reviewer"
+    },
+    "target": "Target Entity",
+    "chooseTarget": "Choose an Entity in this Namespace",
+    "timezone": "Timezone",
+    "taskText": "Task instructions",
+    "deliveryMode": "Delivery mode",
+    "modes": {
+      "wake": "Run an independent task",
+      "notify": "Record a notification only",
+      "soft_inject": "Receive task at a safe point"
+    },
+    "targetAndTextRequired": "Choose a target Entity and enter task instructions.",
+    "timezoneInvalid": "Enter a valid timezone, such as Asia/Shanghai.",
+    "schedulePolicy": "Wait while the Instance is busy; catch up only the latest missed trigger. Runs do not overlap. Disabling stops future dispatches.",
+    "meetingPolicy": "Start and end meetings explicitly. Ending or cancelling does not interrupt tasks already executing.",
+    "meetingExecution": "Participant execution: {{status}}",
+    "history": "View run history",
+    "noRuns": "No run history yet.",
+    "failed": "The operation did not complete. Check the failure before retrying.",
+    "notificationOnly": "Only notification recording is confirmed; no model execution was started.",
+    "sharedExecution": "This collaboration joined the Instance’s current execution and shares its result report.",
+    "changes": "Changes",
+    "validation": "Validation",
+    "blockers": "Blockers",
+    "execution": "Execution: {{id}}",
+    "configuration": "Applied configuration: {{hash}}",
+    "skipped": "Coalesced or skipped triggers: {{count}}",
+    "skippedAtLeast": "Coalesced or skipped triggers: at least {{count}}",
+    "rerun": "Run again",
+    "accept": "Accept result",
+    "reject": "Reject result",
+    "previous": "Previous",
+    "next": "Next",
+    "runCount": "{{total}} runs",
+    "errors": {
+      "collaboration": {
+        "target_missing": "The target Entity has no available Instance. Introduce and deploy it first.",
+        "source_revoked": "The sender is unavailable or its permission was revoked.",
+        "passage_missing": "There is no active Passage between sender and target.",
+        "awaiting_resume": "The Instance is paused or stopped; explicit resume is required.",
+        "configuration_busy": "Waiting for the Instance configuration update.",
+        "target_busy": "Waiting for the Instance to finish its current execution.",
+        "dispatch_expired": "Dispatch waited over an hour. Check the cause before rerunning.",
+        "definition_invalid": "The schedule definition is invalid and has been disabled. Check target, instructions, cron and timezone.",
+        "cancelled": "Pending dispatch was cancelled.",
+        "schedule_changed": "The schedule changed; its previous pending dispatch was cancelled.",
+        "superseded": "A newer trigger replaced this pending dispatch.",
+        "input_missing": "The input record is missing; execution cannot be confirmed.",
+        "input_not_applied": "Actual input application was not confirmed.",
+        "target_invalid": "The target is inconsistent or outside this workspace’s Namespace."
+      },
+      "runtime": {
+        "input_expired": "Input delivery expired without confirmed execution.",
+        "passage_revoked": "The Passage or sender became unavailable before execution.",
+        "source_revoked": "The sender’s permission was revoked.",
+        "delivery_exhausted": "Delivery retries were exhausted; execution was not confirmed.",
+        "execution_failed": "Instance execution failed. Inspect the execution record.",
+        "report_missing": "The Instance did not submit a valid result report.",
+        "recovery_unsafe": "Safe recovery cannot be confirmed; manual action is required.",
+        "task_still_active": "The previous task may still be executing and cannot be rerun yet.",
+        "review_not_ready": "Only ended, successful results can be accepted."
+      }
+    }
   }
 }

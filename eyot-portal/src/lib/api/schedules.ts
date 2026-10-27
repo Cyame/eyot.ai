@@ -18,13 +18,17 @@ export type OffsetPage<T> = {
 export type BrainstemScheduleCreatePayload = {
   readonly name: string;
   readonly cron_expr: string;
-  readonly action_payload?: JsonObject | null;
+  readonly timezone: string;
+  readonly target_entity_id: string;
+  readonly action_payload: JsonObject;
   readonly enabled?: boolean;
 };
 
 export type BrainstemScheduleUpdatePayload = {
   readonly name?: string;
   readonly cron_expr?: string;
+  readonly timezone?: string;
+  readonly target_entity_id?: string;
   readonly action_payload?: JsonObject | null;
   readonly enabled?: boolean;
 };

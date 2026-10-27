@@ -54,3 +54,13 @@ export function endMeeting(meetingId: string): Promise<Meeting> {
 export function cancelMeeting(meetingId: string): Promise<Meeting> {
   return api<Meeting>(`/meetings/${encodeURIComponent(meetingId)}/cancel`, { method: 'POST' });
 }
+
+export function reviewMeeting(
+  meetingId: string,
+  status: 'accepted' | 'rejected',
+): Promise<Meeting> {
+  return api<Meeting>(`/meetings/${encodeURIComponent(meetingId)}/review`, {
+    method: 'POST',
+    body: JSON.stringify({ status }),
+  });
+}

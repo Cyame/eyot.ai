@@ -1,6 +1,7 @@
 import { AlertCircle, CalendarClock, LoaderCircle, Pencil, Plus, Trash } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { api } from '@/lib/api';
 import {
   createSchedule,
   deleteSchedule,
@@ -8,22 +9,13 @@ import {
   updateSchedule,
 } from '@/lib/api/schedules';
 import { resolveError } from '@/lib/apiError';
-import type { BrainstemSchedule, JsonObject } from '@/lib/types';
+import type { BrainstemSchedule, Entity, JsonObject, Workspace } from '@/lib/types';
+import { CollaborationRunHistory } from './CollaborationRunDetails';
 
 const CRON_FIELD_COUNT = 5;
 
 function isFiveFieldCron(expr: string): boolean {
   return expr.trim().split(/\s+/).length === CRON_FIELD_COUNT;
-}
-
-function parsePayload(text: string): JsonObject | null {
-  const trimmed = text.trim();
-  if (trimmed.length === 0) return null;
-  const parsed: unknown = JSON.parse(trimmed);
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error('payload must be a JSON object');
-  }
-  return parsed as JsonObject;
 }
 
 type ScheduleFormProps = {
@@ -37,14 +29,33 @@ function ScheduleForm({ workspaceId, editing, onDone, onFailed }: ScheduleFormPr
   const { t } = useTranslation();
   const [name, setName] = useState(editing?.name ?? '');
   const [cronExpr, setCronExpr] = useState(editing?.cron_expr ?? '');
-  const [payloadText, setPayloadText] = useState(
-    editing?.action_payload !== null && editing?.action_payload !== undefined
-      ? JSON.stringify(editing.action_payload, null, 2)
-      : '',
-  );
+  const [taskText, setTaskText] = useState(String(editing?.action_payload?.text ?? ''));
+  const [zone, setZone] = useState(editing?.timezone ?? 'Asia/Shanghai');
+  const [targetId, setTargetId] = useState(editing?.target_entity_id ?? '');
+  const [mode, setMode] = useState(String(editing?.action_payload?.delivery_mode ?? 'wake'));
+  const [entities, setEntities] = useState<readonly Entity[]>([]);
   const [enabled, setEnabled] = useState(editing?.enabled ?? true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function targets() {
+      try {
+        const workspace = await api<Workspace>(`/workspaces/${encodeURIComponent(workspaceId)}`);
+        const page = await api<{ items: readonly Entity[] }>(
+          `/entities?namespace_id=${encodeURIComponent(workspace.namespace_id)}&limit=200`,
+        );
+        if (active) setEntities(page.items);
+      } catch (error) {
+        if (active) setFormError(resolveError(t, error, 'schedules.failed'));
+      }
+    }
+    void targets();
+    return () => {
+      active = false;
+    };
+  }, [workspaceId, t]);
 
   async function handleSubmit() {
     const trimmedName = name.trim();
@@ -57,13 +68,21 @@ function ScheduleForm({ workspaceId, editing, onDone, onFailed }: ScheduleFormPr
       setFormError(t('schedules.cronInvalid'));
       return;
     }
-    let actionPayload: JsonObject | null;
-    try {
-      actionPayload = parsePayload(payloadText);
-    } catch {
-      setFormError(t('schedules.payloadInvalid'));
+    if (!targetId || !taskText.trim()) {
+      setFormError(t('collaboration.targetAndTextRequired'));
       return;
     }
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: zone });
+    } catch {
+      setFormError(t('collaboration.timezoneInvalid'));
+      return;
+    }
+    const actionPayload: JsonObject = {
+      text: taskText.trim(),
+      delivery_mode: mode,
+      content_refs: editing?.action_payload?.content_refs ?? [],
+    };
     setFormError(null);
     setSubmitting(true);
     try {
@@ -71,6 +90,8 @@ function ScheduleForm({ workspaceId, editing, onDone, onFailed }: ScheduleFormPr
         await updateSchedule(workspaceId, editing.id, {
           name: trimmedName,
           cron_expr: trimmedCron,
+          timezone: zone,
+          target_entity_id: targetId,
           action_payload: actionPayload,
           enabled,
         });
@@ -79,6 +100,8 @@ function ScheduleForm({ workspaceId, editing, onDone, onFailed }: ScheduleFormPr
         await createSchedule(workspaceId, {
           name: trimmedName,
           cron_expr: trimmedCron,
+          timezone: zone,
+          target_entity_id: targetId,
           action_payload: actionPayload,
           enabled,
         });
@@ -121,17 +144,59 @@ function ScheduleForm({ workspaceId, editing, onDone, onFailed }: ScheduleFormPr
           />
         </label>
       </div>
-      <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
-        {t('schedules.fieldPayload')}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-xs font-semibold text-muted">
+          {t('collaboration.target')}
+          <select
+            value={targetId}
+            onChange={(event) => setTargetId(event.target.value)}
+            disabled={submitting}
+            className="mt-1.5 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm"
+          >
+            <option value="">{t('collaboration.chooseTarget')}</option>
+            {entities.map((entity) => (
+              <option key={entity.id} value={entity.id}>
+                {entity.name} (@{entity.slug})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-semibold text-muted">
+          {t('collaboration.timezone')}
+          <input
+            value={zone}
+            onChange={(event) => setZone(event.target.value)}
+            disabled={submitting}
+            className="mt-1.5 w-full rounded-lg border border-line-strong px-3 py-2 text-sm"
+          />
+        </label>
+      </div>
+      <label className="block text-xs font-semibold text-muted">
+        {t('collaboration.taskText')}
         <textarea
-          value={payloadText}
-          onChange={(event) => setPayloadText(event.target.value)}
-          placeholder={t('schedules.payloadPlaceholder')}
+          value={taskText}
+          onChange={(event) => setTaskText(event.target.value)}
           disabled={submitting}
           rows={3}
           className="mt-1.5 w-full rounded-lg border border-line-strong px-3 py-2 font-mono text-xs"
         />
       </label>
+      <label className="block text-xs font-semibold text-muted">
+        {t('collaboration.deliveryMode')}
+        <select
+          value={mode}
+          onChange={(event) => setMode(event.target.value)}
+          disabled={submitting}
+          className="mt-1.5 w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm"
+        >
+          {['wake', 'notify', 'soft_inject'].map((value) => (
+            <option key={value} value={value}>
+              {t(`collaboration.modes.${value}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-muted">{t('collaboration.schedulePolicy')}</p>
       <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
         <input
           type="checkbox"
@@ -163,7 +228,7 @@ function ScheduleForm({ workspaceId, editing, onDone, onFailed }: ScheduleFormPr
           onClick={() => {
             setName('');
             setCronExpr('');
-            setPayloadText('');
+            setTaskText('');
             setEnabled(true);
             setFormError(null);
             onDone('');
@@ -193,25 +258,35 @@ export default function SchedulesPanel({ workspaceId }: { readonly workspaceId: 
   const [editing, setEditing] = useState<BrainstemSchedule | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const generation = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const page = await fetchSchedules(workspaceId);
-      setItems(page.items);
-      setTotal(page.total);
-    } catch (err) {
-      setError(resolveError(t, err));
-      setItems([]);
-      setTotal(0);
-    } finally {
-      setLoading(false);
-    }
-  }, [t, workspaceId]);
+  const load = useCallback(
+    async (quiet = false) => {
+      const current = ++generation.current;
+      if (!quiet) setLoading(true);
+      setError(null);
+      try {
+        const page = await fetchSchedules(workspaceId);
+        if (current !== generation.current) return;
+        setItems(page.items);
+        setTotal(page.total);
+      } catch (err) {
+        if (current === generation.current) setError(resolveError(t, err));
+      } finally {
+        if (current === generation.current) setLoading(false);
+      }
+    },
+    [t, workspaceId],
+  );
 
   useEffect(() => {
     void load();
+    const timer = window.setInterval(() => void load(true), 5000);
+    return () => {
+      generation.current++;
+      window.clearInterval(timer);
+    };
   }, [load]);
 
   const handleFormDone = useCallback(
@@ -286,6 +361,7 @@ export default function SchedulesPanel({ workspaceId }: { readonly workspaceId: 
 
         {formOpen ? (
           <ScheduleForm
+            key={editing?.id ?? 'new'}
             workspaceId={workspaceId}
             editing={editing}
             onDone={handleFormDone}
@@ -343,6 +419,7 @@ export default function SchedulesPanel({ workspaceId }: { readonly workspaceId: 
                       </div>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs text-muted">
                         <span>{schedule.cron_expr}</span>
+                        <span>{schedule.timezone ?? 'UTC'}</span>
                         <span className="flex items-center gap-1">
                           <CalendarClock className="size-3.5" aria-hidden="true" />
                           {t('schedules.lastRunAt')}:{' '}
@@ -400,6 +477,28 @@ export default function SchedulesPanel({ workspaceId }: { readonly workspaceId: 
                       </button>
                     </div>
                   </div>
+                  {schedule.last_error_code ? (
+                    <p className="mt-2 text-xs text-danger">
+                      {t(`collaboration.errors.${schedule.last_error_code}`, {
+                        defaultValue: t('collaboration.failed'),
+                      })}
+                    </p>
+                  ) : null}
+                  {(schedule.skipped_count ?? 0) > 0 ? (
+                    <p className="mt-2 text-xs text-muted">
+                      {t('collaboration.skipped', { count: schedule.skipped_count })}
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setHistoryId(historyId === schedule.id ? null : schedule.id)}
+                    className="mt-2 text-xs font-medium text-brand"
+                  >
+                    {t('collaboration.history')}
+                  </button>
+                  {historyId === schedule.id ? (
+                    <CollaborationRunHistory workspaceId={workspaceId} scheduleId={schedule.id} />
+                  ) : null}
                 </li>
               ))}
             </ul>

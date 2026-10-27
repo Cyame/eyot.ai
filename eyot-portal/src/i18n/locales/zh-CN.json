@@ -901,13 +901,33 @@
       "value_required": "供应商必填配置不能清空"
     },
     "runtime": {
-      "input_expired": "输入已过期",
-      "delivery_exhausted": "投递重试已耗尽",
+      "input_expired": "任务投递已过期，未确认执行。",
+      "delivery_exhausted": "任务投递重试已用尽，执行未获确认。",
       "provider_failed": "模型调用失败",
-      "report_missing": "任务未提交有效报告",
-      "recovery_unsafe": "无法安全恢复，请检查已有结果后重新发起",
+      "report_missing": "后裔没有提交有效结果报告。",
+      "recovery_unsafe": "无法确认安全恢复，需要人工处理。",
       "interrupted": "任务已中断",
-      "passage_revoked": "兽道已撤销，输入未投递"
+      "passage_revoked": "兽道或来源在执行前失效，任务已停止投递。",
+      "source_revoked": "任务来源的权限已撤销。",
+      "execution_failed": "后裔执行失败，请检查执行记录。",
+      "task_still_active": "原任务仍可能执行，暂不能重新执行。",
+      "review_not_ready": "仅已结束且执行成功的结果可以验收通过。"
+    },
+    "collaboration": {
+      "target_missing": "目标血脉没有可用后裔，请先引入并部署。",
+      "source_revoked": "派发来源已失效或权限已撤销。",
+      "passage_missing": "派发来源与目标之间没有可用兽道。",
+      "awaiting_resume": "后裔已暂停或停止，等待显式恢复。",
+      "configuration_busy": "后裔正在应用配置，等待配置完成。",
+      "target_busy": "后裔正处理其他任务，等待当前执行结束。",
+      "dispatch_expired": "等待派发已超过一小时，请检查后显式重跑。",
+      "definition_invalid": "调度定义无效，已停用；请检查目标、任务内容、cron 和时区。",
+      "cancelled": "尚未派发的任务已撤销。",
+      "schedule_changed": "调度已修改，旧的待派发任务已撤销。",
+      "superseded": "较新的触发已替代本次待派发任务。",
+      "input_missing": "任务投递记录缺失，无法确认执行。",
+      "input_not_applied": "任务未获实际应用确认。",
+      "target_invalid": "目标不属于当前生境所在区域，或目标不一致。"
     }
   },
   "onboarding": {
@@ -1754,5 +1774,88 @@
     "publish": "发布版本",
     "published": "已发布 {{version}}，可预览升级。",
     "systemReadonly": "系统基因为只读，请先克隆。"
+  },
+  "collaboration": {
+    "status": {
+      "due": "等待派发",
+      "dispatched": "已派发，等待应用",
+      "applied": "执行中",
+      "completed": "执行成功",
+      "blocked": "执行受阻",
+      "failed": "执行失败",
+      "cancelled": "已撤销派发",
+      "recorded": "通知已记录",
+      "not_started": "尚未开始",
+      "not_required": "无需自动执行",
+      "in_progress": "参与者执行中",
+      "partial_failure": "部分参与者失败"
+    },
+    "review": {
+      "unreviewed": "尚未人工验收",
+      "accepted": "人工验收通过",
+      "rejected": "人工验收未通过"
+    },
+    "target": "目标血脉",
+    "chooseTarget": "选择本区域的血脉",
+    "timezone": "时区",
+    "taskText": "任务内容",
+    "deliveryMode": "投递方式",
+    "modes": {
+      "wake": "执行独立任务",
+      "notify": "仅记录通知",
+      "soft_inject": "在安全点接收任务"
+    },
+    "targetAndTextRequired": "请选择目标血脉并填写任务内容。",
+    "timezoneInvalid": "请输入有效时区，例如 Asia/Shanghai。",
+    "schedulePolicy": "后裔忙碌时等待；漏跑只补最近一次。同一调度不重叠，停用仅停止后续派发。",
+    "meetingPolicy": "会议需手动开始和结束。结束或取消不会中断已经开始的后裔任务。",
+    "meetingExecution": "参与者执行：{{status}}",
+    "history": "查看执行记录",
+    "noRuns": "尚无执行记录。",
+    "failed": "操作未完成，请查看失败原因后重试。",
+    "notificationOnly": "这里只确认通知已记录，未启动模型执行。",
+    "sharedExecution": "本次协作加入了后裔当前执行，结果来自同一份执行报告。",
+    "changes": "完成内容",
+    "validation": "验证依据",
+    "blockers": "阻碍",
+    "execution": "执行编号：{{id}}",
+    "configuration": "实际配置：{{hash}}",
+    "skipped": "已合并或跳过 {{count}} 次触发",
+    "skippedAtLeast": "已合并或跳过至少 {{count}} 次触发",
+    "rerun": "重新执行",
+    "accept": "验收通过",
+    "reject": "验收未通过",
+    "previous": "上一页",
+    "next": "下一页",
+    "runCount": "共 {{total}} 条记录",
+    "errors": {
+      "collaboration": {
+        "target_missing": "目标血脉没有可用后裔，请先引入并部署。",
+        "source_revoked": "派发来源已失效或权限已撤销。",
+        "passage_missing": "派发来源与目标之间没有可用兽道。",
+        "awaiting_resume": "后裔已暂停或停止，等待显式恢复。",
+        "configuration_busy": "后裔正在应用配置，等待配置完成。",
+        "target_busy": "后裔正处理其他任务，等待当前执行结束。",
+        "dispatch_expired": "等待派发已超过一小时，请检查后显式重跑。",
+        "definition_invalid": "调度定义无效，已停用；请检查目标、任务内容、cron 和时区。",
+        "cancelled": "尚未派发的任务已撤销。",
+        "schedule_changed": "调度已修改，旧的待派发任务已撤销。",
+        "superseded": "较新的触发已替代本次待派发任务。",
+        "input_missing": "任务投递记录缺失，无法确认执行。",
+        "input_not_applied": "任务未获实际应用确认。",
+        "target_invalid": "目标不属于当前生境所在区域，或目标不一致。"
+      },
+      "runtime": {
+        "input_expired": "任务投递已过期，未确认执行。",
+        "passage_revoked": "兽道或来源在执行前失效，任务已停止投递。",
+        "source_revoked": "任务来源的权限已撤销。",
+        "delivery_exhausted": "任务投递重试已用尽，执行未获确认。",
+        "execution_failed": "后裔执行失败，请检查执行记录。",
+        "report_missing": "后裔没有提交有效结果报告。",
+        "recovery_unsafe": "无法确认安全恢复，需要人工处理。",
+        "task_still_active": "原任务仍可能执行，暂不能重新执行。",
+        "review_not_ready": "仅已结束且执行成功的结果可以验收通过。"
+      }
+    }
   }
 }

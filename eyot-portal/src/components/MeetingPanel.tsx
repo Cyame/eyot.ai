@@ -7,7 +7,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/lib/api';
 import {
@@ -15,10 +15,12 @@ import {
   createMeeting,
   endMeeting,
   fetchMeetings,
+  reviewMeeting,
   startMeeting,
 } from '@/lib/api/meetings';
 import { resolveError } from '@/lib/apiError';
 import type { Meeting, MeetingStatus, Membership } from '@/lib/types';
+import { CollaborationRunDetails } from './CollaborationRunDetails';
 
 const MEETING_STATUS_BADGE: Readonly<Record<MeetingStatus, string>> = {
   scheduled: 'border-brand/30 bg-brand-soft text-brand',
@@ -66,32 +68,40 @@ export default function MeetingPanel({ workspaceId }: { readonly workspaceId: st
   const [participantIds, setParticipantIds] = useState<ReadonlySet<string>>(new Set());
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const generation = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [meetingPage, membershipPage] = await Promise.all([
-        fetchMeetings(workspaceId),
-        api<{ readonly items: readonly Membership[]; readonly total: number }>(
-          `/messaging/memberships?workspace_id=${encodeURIComponent(workspaceId)}`,
-        ),
-      ]);
-      setMeetings(meetingPage.items);
-      setTotal(meetingPage.total);
-      setMemberships(membershipPage.items);
-    } catch (err) {
-      setError(resolveError(t, err));
-      setMeetings([]);
-      setTotal(0);
-      setMemberships([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [t, workspaceId]);
+  const load = useCallback(
+    async (quiet = false) => {
+      const current = ++generation.current;
+      if (!quiet) setLoading(true);
+      setError(null);
+      try {
+        const [meetingPage, membershipPage] = await Promise.all([
+          fetchMeetings(workspaceId),
+          api<{ readonly items: readonly Membership[]; readonly total: number }>(
+            `/messaging/memberships?workspace_id=${encodeURIComponent(workspaceId)}`,
+          ),
+        ]);
+        if (current !== generation.current) return;
+        setMeetings(meetingPage.items);
+        setTotal(meetingPage.total);
+        setMemberships(membershipPage.items);
+      } catch (err) {
+        if (current === generation.current) setError(resolveError(t, err));
+      } finally {
+        if (current === generation.current) setLoading(false);
+      }
+    },
+    [t, workspaceId],
+  );
 
   useEffect(() => {
     void load();
+    const timer = window.setInterval(() => void load(true), 2000);
+    return () => {
+      generation.current++;
+      window.clearInterval(timer);
+    };
   }, [load]);
 
   const membershipById = useMemo(() => {
@@ -195,6 +205,7 @@ export default function MeetingPanel({ workspaceId }: { readonly workspaceId: st
             </button>
           ) : null}
         </div>
+        <p className="mt-2 text-xs text-muted">{t('collaboration.meetingPolicy')}</p>
 
         {createOpen ? (
           <form
@@ -374,6 +385,15 @@ export default function MeetingPanel({ workspaceId }: { readonly workspaceId: st
                           </span>
                         ) : null}
                       </p>
+                      <p className="mt-2 text-xs font-medium text-ink">
+                        {t('collaboration.meetingExecution', {
+                          status: t(
+                            `collaboration.status.${meeting.execution_status ?? 'not_started'}`,
+                          ),
+                        })}
+                        {' · '}
+                        {t(`collaboration.review.${meeting.review_status ?? 'unreviewed'}`)}
+                      </p>
                     </div>
                     <div className="flex shrink-0 gap-1.5">
                       {primaryAction !== null ? (
@@ -408,8 +428,56 @@ export default function MeetingPanel({ workspaceId }: { readonly workspaceId: st
                           {t('meetings.cancel')}
                         </button>
                       ) : null}
+                      {meeting.status === 'ended' ? (
+                        <div className="flex gap-1.5">
+                          {(['accepted', 'rejected'] as const).map((status) => (
+                            <button
+                              key={status}
+                              type="button"
+                              disabled={
+                                busyId !== null ||
+                                meeting.review_status === status ||
+                                (status === 'accepted' && meeting.execution_status !== 'completed')
+                              }
+                              onClick={() => {
+                                setBusyId(meeting.id);
+                                void reviewMeeting(meeting.id, status)
+                                  .then(applyMeeting)
+                                  .catch((err) => setError(resolveError(t, err, 'meetings.failed')))
+                                  .finally(() => setBusyId(null));
+                              }}
+                              className="rounded border border-line-strong px-2 py-1 text-xs text-ink disabled:opacity-50"
+                            >
+                              {t(
+                                status === 'accepted'
+                                  ? 'collaboration.accept'
+                                  : 'collaboration.reject',
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
+                  {(meeting.participants ?? []).map((participant) =>
+                    participant.run ? (
+                      <div key={participant.id} className="mt-3">
+                        <p className="text-xs font-medium text-muted">
+                          {membershipById.has(participant.membership_id)
+                            ? membershipLabel(
+                                membershipById.get(participant.membership_id) as Membership,
+                              )
+                            : t('meetings.unknownParticipant')}
+                        </p>
+                        <CollaborationRunDetails
+                          run={participant.run}
+                          onChanged={() => {
+                            void load(true);
+                          }}
+                        />
+                      </div>
+                    ) : null,
+                  )}
                 </li>
               );
             })}
