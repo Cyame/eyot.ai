@@ -1,12 +1,41 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { WebSocketServer } from "ws";
 import { ChatBridge } from "../src/chat-bridge.js";
 import { deriveTunnelUrl, makeMessage } from "../src/protocol.js";
 import { PiRpc } from "../src/pi-rpc.js";
 import { TunnelClient } from "../src/tunnel-client.js";
+
+test("a closed native input pipe rejects commands without terminating the Host", async () => {
+  const root = mkdtempSync('/tmp/eyot-pipe-');
+  const fixture = join(root, 'closed-input.mjs');
+  writeFileSync(fixture, `#!${process.execPath}\nimport { closeSync } from 'node:fs';
+closeSync(0); console.log(JSON.stringify({type:'fixture.ready'})); setInterval(()=>{},1000);\n`);
+  chmodSync(fixture, 0o700);
+  const pi = new PiRpc({ piBin: fixture, log: () => {}, env: {
+    PI_CODING_AGENT_DIR: join(root, 'agent'), PI_PROVIDER: 'fixture', PI_MODEL: 'fixture',
+    EYOT_PROVIDER_API_KEY: 'synthetic-pipe-key',
+    EYOT_PI_MODELS_JSON: JSON.stringify({ providers: { fixture: { baseUrl: 'http://127.0.0.1:1',
+      api: 'openai-completions', apiKey: '$EYOT_PROVIDER_API_KEY', authHeader: true,
+      models: [{ id: 'fixture', input: ['text'], maxTokens: 1024, contextWindow: 16384 }] } } }),
+  } });
+  const ready = once(pi, 'event');
+  const failure = once(pi, 'error');
+  try {
+    pi.start();
+    await ready;
+    await assert.rejects(pi.request({ type: 'get_state' }), /runtime.engine_transport_failed/);
+    const [error] = await failure;
+    assert.match(error.message, /runtime.engine_transport_failed/);
+  } finally {
+    await pi.stopGroup();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("deriveTunnelUrl maps http to ws path", () => {
   assert.equal(

@@ -62,6 +62,16 @@ export class PiRpc extends EventEmitter {
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     });
+    const child = this.child;
+    for (const stream of [child.stdin, child.stdout, child.stderr]) {
+      stream.on("error", () => {
+        if (this.child !== child) return;
+        const error = new Error("runtime.engine_transport_failed");
+        for (const waiting of this.pending.values()) waiting.reject(error);
+        this.pending.clear();
+        this.emit("error", error);
+      });
+    }
     this.groupId = this.child.pid;
     if (this.groupId) this.owned = new OwnedProcesses(this.groupId);
 

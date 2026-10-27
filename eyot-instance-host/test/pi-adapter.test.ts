@@ -147,8 +147,27 @@ test('real pi observes inputs, pauses after tools, resumes and reports in one ex
     await session.handle(makeMessage('control', { action: 'interrupt', owner_epoch: 2, control_request_id: interrupt }));
     assert.ok(receipt(interrupt, 'applied'));
     assert.throws(() => process.kill(childPid, 0), /ESRCH/, 'interrupt left the owned tool running');
-
-
+    const pausedExecution = crypto.randomUUID();
+    const secondPause = crypto.randomUUID();
+    await session.handle(makeMessage('control', { action: 'pause', owner_epoch: 2,
+      control_request_id: secondPause }));
+    await session.handle(makeMessage('chat.request', { ...input(crypto.randomUUID(), 4).payload,
+      execution_id: pausedExecution, owner_epoch: 2 }));
+    await until(() => facts.some(m => m.payload.kind === 'checkpoint'
+      && m.payload.execution_id === pausedExecution), 'paused execution did not reach its native barrier');
+    // Backend downtime expires the lease while a native hook is waiting. The
+    // disconnected pi socket must not crash the Host before it journals proof.
+    session.disconnect();
+    await session.reconcile();
+    assert.ok(new RuntimeJournal(join(root, '.eyot')).state.outbox.some(m =>
+      m.payload.kind === 'owner.stopped' && m.payload.owner_epoch === 2));
+    await session.authenticate({ contract_version: 2, owner_epoch: 2,
+      lease_expires_at: new Date(Date.now()+30000).toISOString() });
+    await new Promise(r => setTimeout(r, 100));
+    assert.equal(session.ready, false, 'new pi started before stop proof was acknowledged');
+    await session.authenticate({ contract_version: 2, owner_epoch: 3,
+      lease_expires_at: new Date(Date.now()+30000).toISOString() });
+    assert.ok(session.ready);
   } finally {
     releaseWrite(); await session.close(); await new Promise(r => setTimeout(r, 100));
     upstream.closeAllConnections(); upstream.close(); rmSync(root, { recursive: true, force: true });

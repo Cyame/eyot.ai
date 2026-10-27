@@ -50,6 +50,10 @@ export class PiAdapter implements ExecutorAdapter {
       const socket = `${this.socketPath}.${process.pid}`;
       this.server = net.createServer(connection => {
         let buffer = '';
+        // Fencing kills pi while a hook may still be waiting at a pause
+        // barrier. Its reset is local transport closure, not a Host failure;
+        // the Host must stay alive to publish the confirmed stop receipt.
+        connection.on('error', () => { connection.destroy(); });
         connection.on('data', chunk => {
           buffer += chunk.toString();
           if (buffer.length > 4 * 1024 * 1024) { connection.destroy(); return; }
@@ -86,7 +90,7 @@ export class PiAdapter implements ExecutorAdapter {
       extraArgs: ['--approve', '--session-dir', join(this.directory, 'sessions'),
         '--extension', fileURLToPath(new URL('./managed-extension.mjs', import.meta.url)), ...assetArgs] });
     this.pi.on('event', event => { void this.nativeEvent(event).catch(() => this.abortUnsafe()); });
-    this.pi.on('error', () => { void this.abortUnsafe(); });
+    this.pi.on('error', () => { void this.services.reconcile().catch(() => {}); });
     this.pi.on('exit', () => {
       this.modelReady = false;
       if (!this.stopping && this.active) {
