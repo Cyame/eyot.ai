@@ -170,3 +170,25 @@ async def test_shared_preview_freezes_other_consumers_and_target_knowledge(sessi
     assert set(plan["snapshots"]) == {first.id, other.id}
     assert plan["snapshots"][other.id]["agent_config"]["entity_id"] == other.entity_id
     assert plan["snapshots"][first.id]["knowledge"]["missing"] == ["new-key"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["runtime_ready", "configuration_status", "applied_upgrade_id"])
+async def test_partial_start_never_completes_or_releases_gate(session, instance_factory, missing):
+    from app.services.execution_store import lock_state
+    first = await instance_factory(active_hash="old")
+    second = await instance_factory(entity_id=first.entity_id, active_hash="old")
+    upgrade_id = str(uuid4())
+    for instance in (first, second):
+        state = await lock_state(session, instance.id)
+        state.runtime_ready = True
+        instance.runtime_config = {"configuration_status": "applied", "applied_upgrade_id": upgrade_id}
+    if missing == "runtime_ready":
+        (await lock_state(session, second.id)).runtime_ready = False
+    else:
+        second.runtime_config = {**second.runtime_config, missing: "stale"}
+    row = SimpleNamespace(id=upgrade_id, phase="confirming", status="running", deadline=utcnow()+timedelta(minutes=1),
+                          plan={"consumers": [first.id, second.id]})
+    await advance(session, row, None)
+    assert row.status == "running" and row.phase == "confirming"
+    assert first.active_hash == second.active_hash == "old"

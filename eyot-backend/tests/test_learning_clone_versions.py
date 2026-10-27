@@ -166,3 +166,41 @@ async def test_clone_keeps_namespace_asset_visibility(session, entity_factory, m
     copied_knowledge = await session.scalar(select(KnowledgeEntry).where(KnowledgeEntry.key.in_(cloned.has_knowledge)))
     for row in (copied_cap, copied_gene, copied_knowledge):
         assert row.scope == "namespace" and row.namespace_id == ns.id
+
+
+@pytest.mark.asyncio
+async def test_org_clone_has_independent_scopes_and_no_instances_or_copied_contracts(
+    session, instance_factory, monkeypatch,
+):
+    from app.models.instance import Instance
+    from app.models.organization_contract import OrganizationContract
+    from app.services.clone import clone_organization
+
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    instance = await instance_factory()
+    entity = await session.get(Entity, instance.entity_id)
+    namespace = await session.get(Namespace, entity.namespace_id)
+    actor = User(username=str(uuid4()), email="org-clone@example.test", password_hash="fixture")
+    gene = AiGene(slug="private-org-clone", name="Private", scope="namespace",
+                  namespace_id=namespace.id, organization_id=namespace.org_id)
+    session.add_all([actor, gene])
+    await session.flush()
+    version = await publish_version(session, gene, manifest={"capabilities": [
+        {"name": "org-clone-skill", "type": "skill", "config_template": {"body": "Independent source"}}]})
+    session.add(EntityAiGene(entity_id=entity.id, ai_gene_id=gene.id, gene_version_id=version.id))
+    await session.flush()
+    org = await clone_organization(session, source_id=namespace.org_id, actor_user_id=actor.id)
+    copied_entity = await session.scalar(select(Entity).join(Namespace).where(
+        Namespace.org_id == org.id, Entity.slug == entity.slug, Entity.deleted_at.is_(None)))
+    copied_link = await session.scalar(select(EntityAiGene).where(EntityAiGene.entity_id == copied_entity.id))
+    copied_gene = await session.get(AiGene, copied_link.ai_gene_id)
+    assert copied_gene.id != gene.id and copied_gene.namespace_id == copied_entity.namespace_id
+    assert copied_gene.scope == "namespace"
+    assert not await session.scalar(select(Instance.id).join(Entity).join(Namespace).where(Namespace.org_id == org.id))
+    contracts = list(await session.scalars(select(OrganizationContract).where(
+        OrganizationContract.organization_id == org.id, OrganizationContract.deleted_at.is_(None))))
+    assert len(contracts) == 1 and contracts[0].user_id == actor.id
+    gene.soft_delete()
+    await session.flush()
+    resolved = await resolve_effective_config(session, copied_entity)
+    assert any(c["name"] == "org-clone-skill" for c in resolved["default_capabilities"])

@@ -66,3 +66,14 @@ test('Streamable HTTP MCP discovers and calls tools on a real endpoint',async()=
   const result=await tools.get('remote__echo').execute('id',{});assert.match(result.content[0].text,/http protocol works/);
  }finally{await close?.();await server.close();http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));}
 });
+
+test('missing dependencies and tool-name conflicts reject asset activation', async()=>{
+ const root=temporary();
+ const api={getAllTools:()=>[{name:'existing'}],registerTool:()=>{throw new Error('must not register')}};
+ const missing=materializeAssets(root,bundle([asset('missing','tool',{command:path.join(root,'does-not-exist'),input_schema:{type:'object'}})]));
+ await assert.rejects(registerAssets(api,missing,root),/asset.dependency_missing/);
+ const conflict=materializeAssets(root,bundle([asset('existing','tool',{command:process.execPath,input_schema:{type:'object'}})]));
+ await assert.rejects(registerAssets(api,conflict,root),/asset.tool_conflict/);
+ const invalid=asset('invalid','tool',{command:process.execPath,args:['-e',"process.stdout.write('not JSON')"]});
+ await assert.rejects(runAssetTool(invalid,root,root,{}),/asset.output_invalid/);
+});
