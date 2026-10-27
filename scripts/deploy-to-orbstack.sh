@@ -154,6 +154,19 @@ if [[ -z "$PROVIDER_CREDENTIAL_REFS_VALUE" ]]; then
   PROVIDER_CREDENTIAL_REFS_VALUE='{}'
 fi
 
+# Preserve the explicitly enabled, post-conversion configuration mode across
+# deployments. Fresh installations remain legacy until conversion is reviewed.
+GENE_VERSIONS_VALUE="${EYOT_GENE_VERSIONS_ENABLED:-}"
+if [[ -z "$GENE_VERSIONS_VALUE" ]]; then
+  GENE_VERSIONS_VALUE="$(kubectl get secret eyot-backend-secrets -n "$NS" \
+    -o jsonpath='{.data.EYOT_GENE_VERSIONS_ENABLED}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+fi
+GENE_VERSIONS_VALUE="${GENE_VERSIONS_VALUE:-false}"
+case "$GENE_VERSIONS_VALUE" in
+  true|false) ;;
+  *) err "EYOT_GENE_VERSIONS_ENABLED must be true or false"; exit 1 ;;
+esac
+
 apply_secret() {
   local name="$1"; shift
   kubectl create secret generic "$name" -n "$NS" "$@" \
@@ -192,6 +205,7 @@ apply_secret eyot-backend-secrets \
   --from-literal=EYOT_K8S_DISABLED="$EYOT_K8S_DISABLED" \
   --from-literal=EYOT_INSTANCE_REGISTRY="$REGISTRY" \
   --from-literal=EYOT_INSTANCE_IMAGE_PULL_POLICY="$EYOT_INSTANCE_IMAGE_PULL_POLICY" \
+  --from-literal=EYOT_GENE_VERSIONS_ENABLED="$GENE_VERSIONS_VALUE" \
   --from-literal=PROVIDER_CREDENTIAL_REFS="$PROVIDER_CREDENTIAL_REFS_VALUE"
 
 log "Applying backend RBAC + backend and portal manifests"
