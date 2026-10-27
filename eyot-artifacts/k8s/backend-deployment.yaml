@@ -32,6 +32,12 @@ spec:
           env:
             - name: EYOT_RUNTIME_V2_ENABLED
               value: "true"
+            - name: EYOT_GENE_VERSIONS_ENABLED
+              valueFrom:
+                secretKeyRef:
+                  name: eyot-backend-secrets
+                  key: EYOT_GENE_VERSIONS_ENABLED
+                  optional: true
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
