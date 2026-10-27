@@ -11,6 +11,7 @@ TEST_NS="${EYOT_TEST_NAMESPACE:-eyot-boundary-test-055}"
 case "$TEST_NS" in
   eyot-boundary-test-055) TEST_MANIFEST="test-postgresql.yaml" ;;
   eyot-execution-test-056) TEST_MANIFEST="execution-test-postgresql.yaml" ;;
+  eyot-gene-test-057) TEST_MANIFEST="gene-test-postgresql.yaml" ;;
   *) printf "%s\n" "Unregistered test namespace" >&2; exit 1 ;;
 esac
 if [[ "$(kubectl config current-context)" != "orbstack" ]]; then
