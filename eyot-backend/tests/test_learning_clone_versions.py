@@ -138,3 +138,31 @@ async def test_transmute_registers_committed_ancestor_immediately(session, insta
         "snapshot_only": False, "request_key": "transmute-once", "expected_hash": preview.source_configuration_hash,
     }), session, actor)
     assert registry.get(slug).id == result.new_base_class_id
+
+
+@pytest.mark.asyncio
+async def test_clone_keeps_namespace_asset_visibility(session, entity_factory, monkeypatch):
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    entity = await entity_factory(has_knowledge=["scoped-secret"])
+    ns = await session.get(Namespace, entity.namespace_id)
+    cap = CapabilityMarketEntry(name="scoped-skill", type="skill", scope="namespace",
+        organization_id=ns.org_id, namespace_id=ns.id, config_template={"body": "Private"}, created_via="manual")
+    gene = AiGene(slug="scoped-gene", name="Private", scope="namespace", organization_id=ns.org_id, namespace_id=ns.id)
+    session.add_all([cap, gene])
+    await session.flush()
+    version = await publish_version(session, gene, manifest={"capabilities": []})
+    session.add_all([
+        EntityCapability(entity_id=entity.id, capability_id=cap.id),
+        EntityAiGene(entity_id=entity.id, ai_gene_id=gene.id, gene_version_id=version.id),
+        KnowledgeEntry(key="scoped-secret", title="Private", body="", content_kind="credential",
+            scope="namespace", organization_id=ns.org_id, namespace_id=ns.id),
+    ])
+    await session.flush()
+    cloned = await clone_entity(session, source_id=entity.id, actor_user_id="actor")
+    link = await session.scalar(select(EntityCapability).where(EntityCapability.entity_id == cloned.id))
+    copied_cap = await session.get(CapabilityMarketEntry, link.capability_id)
+    link = await session.scalar(select(EntityAiGene).where(EntityAiGene.entity_id == cloned.id))
+    copied_gene = await session.get(AiGene, link.ai_gene_id)
+    copied_knowledge = await session.scalar(select(KnowledgeEntry).where(KnowledgeEntry.key.in_(cloned.has_knowledge)))
+    for row in (copied_cap, copied_gene, copied_knowledge):
+        assert row.scope == "namespace" and row.namespace_id == ns.id

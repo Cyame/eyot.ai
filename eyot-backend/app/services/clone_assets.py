@@ -23,6 +23,20 @@ class AssetCopier:
         self.namespaces, self.workspaces, self.entities = namespaces or {}, workspaces or {}, entities or {}
         self.capabilities, self.genes, self.versions, self.keys = {}, {}, {}, {}
 
+    def ownership(self, source):
+        same_org = source.organization_id == self.org
+        result = {"scope": source.scope, "organization_id": self.org}
+        for field, mapping in (("namespace_id", self.namespaces), ("workspace_id", self.workspaces)):
+            if not hasattr(source, field):
+                continue
+            original = getattr(source, field)
+            target = mapping.get(original, original if same_org else None)
+            if original and not target:
+                raise ValidationError("clone.scope_missing", "errors.clone.scope_missing",
+                                      "Private dependency scope was not copied")
+            result[field] = target
+        return result
+
     def rewrite(self, value):
         if isinstance(value, dict):
             result = deepcopy(value)
@@ -48,8 +62,7 @@ class AssetCopier:
         row = CapabilityMarketEntry(
             name=fresh(source.name),
             type=source.type,
-            scope="org",
-            organization_id=self.org,
+            **self.ownership(source),
             description=source.description,
             config_template=config,
             required_knowledge=[self.keys.get(k, k) for k in source.required_knowledge or []],
@@ -73,8 +86,7 @@ class AssetCopier:
             slug=fresh(source.slug),
             name=source.name,
             description=source.description,
-            scope="org",
-            organization_id=self.org,
+            **self.ownership(source),
             tags=deepcopy(source.tags),
             manifest=self.rewrite(source.manifest),
         )
@@ -107,7 +119,7 @@ class AssetCopier:
                 if source.dimension_id not in dimension_map:
                     dimension = await self.db.get(KnowledgeDimension, source.dimension_id)
                     copied = KnowledgeDimension(
-                        name=dimension.name, slug=fresh(dimension.slug), scope="org", organization_id=self.org
+                        name=dimension.name, slug=fresh(dimension.slug), **self.ownership(dimension)
                     )
                     self.db.add(copied)
                     await self.db.flush()
@@ -127,10 +139,7 @@ class AssetCopier:
                 title=source.title,
                 body="" if credential else source.body,
                 dimension_id=dimension_id,
-                scope=source.scope if not same_scope else "org",
-                organization_id=self.org,
-                namespace_id=self.namespaces.get(source.namespace_id),
-                workspace_id=self.workspaces.get(source.workspace_id),
+                **self.ownership(source),
                 entity_id=self.entities.get(source.entity_id),
                 instance_id=None,
                 content_kind=source.content_kind,
