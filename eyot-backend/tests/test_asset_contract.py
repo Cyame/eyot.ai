@@ -74,3 +74,17 @@ async def test_bundle_hash_survives_prompt_autoflush(session, instance_factory, 
     assert instance.runtime_config["desired_hash"] == expected["configuration_hash"]
     assert instance.runtime_config["asset_hash"] == expected["content_hash"]
     assert instance.runtime_config["configuration_status"] == "pending"
+
+
+def test_public_upgrade_target_hash_keeps_failed_target_without_exposing_snapshot():
+    import json
+
+    from app.api.v1.config_upgrades import public_plan
+    from app.core.gene_versions import content_hash
+    snapshot = {"agent_config": {"gene_versions": ["new"]},
+                "knowledge": {"credential_payload": {"token": "private-value"}},
+                "assets": {"content_hash": "asset-hash"}}
+    plan = public_plan({"snapshots": {"instance": snapshot}, "steps": [{"script": "private script"}]})
+    expected = content_hash({**snapshot, "assets": "asset-hash"})
+    assert plan["configuration_hashes"] == {"instance": expected}
+    assert "private-value" not in json.dumps(plan) and "snapshots" not in plan and "steps" not in plan

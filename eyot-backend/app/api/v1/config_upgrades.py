@@ -17,11 +17,22 @@ from app.services import config_upgrades as service
 router = APIRouter(prefix="/config-upgrades", tags=["Configuration upgrades"])
 
 
+def public_plan(plan):
+    from app.core.gene_versions import content_hash
+    result = {k: redact(v) for k, v in plan.items() if k not in {"snapshots", "steps"}}
+    result["configuration_hashes"] = {
+        iid: content_hash({"agent_config": snapshot["agent_config"], "knowledge": snapshot["knowledge"],
+                           "assets": snapshot["assets"]["content_hash"]})
+        for iid, snapshot in plan.get("snapshots", {}).items()
+    }
+    return result
+
+
 def public(row):
     return {"id": row.id, "entity_id": row.entity_id, "status": row.status, "phase": row.phase,
             "attempt": row.attempt, "error_code": row.error_code, "progress": redact(row.progress),
             "created_at": row.created_at, "deadline": row.deadline,
-            "plan": {k: redact(v) for k, v in row.plan.items() if k not in {"snapshots", "steps"}}}
+            "plan": public_plan(row.plan)}
 
 
 async def authorize(db, user, entity_id):
@@ -49,7 +60,7 @@ async def checked_plan(db, user, body):
 @router.post("/preview")
 async def preview(body: UpgradePreview, db: DB, user: CurrentUserDep):
     plan = await checked_plan(db, user.user_id, body)
-    return {k: redact(v) for k, v in plan.items() if k not in {"snapshots", "steps"}}
+    return public_plan(plan)
 
 
 @router.post("", status_code=201)

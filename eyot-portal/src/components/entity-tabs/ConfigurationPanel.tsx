@@ -179,28 +179,31 @@ export default function ConfigurationPanel({
         ))}
       </ul>
       <ul className="space-y-2 text-xs">
-        {instances.map((inst) => (
-          <li key={inst.id} className="rounded bg-surface-muted p-2">
-            <p className="font-mono">{inst.id.slice(0, 8)}</p>
-            <p>
-              {t('configuration.hashes', {
-                current: inst.active_hash?.slice(0, 8) ?? t('configuration.unconfirmed'),
-                target:
-                  inst.runtime_config?.desired_hash?.slice(0, 8) ?? t('configuration.unconfirmed'),
-              })}
-            </p>
-            <p>
-              {t(`configuration.status.${inst.runtime_config?.configuration_status ?? 'pending'}`)}
-            </p>
-            {!!inst.runtime_config?.knowledge?.missing?.length && (
+        {instances.map((inst) => {
+          const upgrade = records.find((record) => record.plan.configuration_hashes?.[inst.id]);
+          const target =
+            upgrade?.plan.configuration_hashes?.[inst.id] ?? inst.runtime_config?.desired_hash;
+          const status = upgrade?.status ?? inst.runtime_config?.configuration_status ?? 'pending';
+          return (
+            <li key={inst.id} className="rounded bg-surface-muted p-2">
+              <p className="font-mono">{inst.id.slice(0, 8)}</p>
               <p>
-                {t('configuration.missing', {
-                  keys: inst.runtime_config.knowledge.missing.join(', '),
+                {t('configuration.hashes', {
+                  current: inst.active_hash?.slice(0, 8) ?? t('configuration.unconfirmed'),
+                  target: target?.slice(0, 8) ?? t('configuration.unconfirmed'),
                 })}
               </p>
-            )}
-          </li>
-        ))}
+              <p>{t(`configuration.status.${status}`)}</p>
+              {!!inst.runtime_config?.knowledge?.missing?.length && (
+                <p>
+                  {t('configuration.missing', {
+                    keys: inst.runtime_config.knowledge.missing.join(', '),
+                  })}
+                </p>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <label className="block text-sm">
         {t('configuration.knowledge')}

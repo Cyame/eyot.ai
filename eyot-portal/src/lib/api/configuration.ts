@@ -3,6 +3,7 @@ import { api } from '@/lib/api';
 export type GeneRelease = { id: string; version: string; content_hash: string };
 export type UpgradePlan = {
   preview_hash: string;
+  configuration_hashes?: Record<string, string>;
   consumers: string[];
   instances: string[];
   workspaces: string[];
