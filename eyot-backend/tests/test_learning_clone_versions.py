@@ -204,3 +204,78 @@ async def test_org_clone_has_independent_scopes_and_no_instances_or_copied_contr
     await session.flush()
     resolved = await resolve_effective_config(session, copied_entity)
     assert any(c["name"] == "org-clone-skill" for c in resolved["default_capabilities"])
+
+
+@pytest.mark.asyncio
+async def test_llm_commit_reuses_signed_preview_and_rejects_changed_memory(session, instance_factory, monkeypatch):
+    from app.api.v1.learning import distill_entity
+
+    async def authorized(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.api.v1.learning.require_workspace_permission", authorized)
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    instance = await instance_factory()
+    entity = await session.get(Entity, instance.entity_id)
+    namespace = await session.get(Namespace, entity.namespace_id)
+    actor = User(username=str(uuid4()), email="llm-preview@example.test", password_hash="fixture")
+    memory = Memory(entity_id=entity.id, kind="lesson", key="signed-preview", content="Original lesson")
+    session.add_all([actor, memory])
+    await session.flush()
+
+    async def provider(*args, **kwargs):
+        return SimpleNamespace(organization_id=namespace.org_id), "synthetic-model"
+
+    calls = []
+    async def generate(*args, **kwargs):
+        calls.append(True)
+        return {"skills": ["signed-skill"], "prompt": f"Generated body {len(calls)}"}
+
+    monkeypatch.setattr("app.services.llm.instance_pi_env.resolve_provider_for_instance", provider)
+    monkeypatch.setattr("app.services.llm.org_provider.build_llm_client_from_org_provider", lambda *a, **k: object())
+    monkeypatch.setattr("app.api.v1.learning.LLMDistiller.distill", generate)
+    user = SimpleNamespace(user_id=actor.id)
+    body = DistillRequest(target_skill_slug="signed", engine="llm", snapshot_only=True)
+    preview = await distill_entity(entity.id, body, session, user)
+    assert preview.preview_token and len(calls) == 1
+    commit = body.model_copy(update={"snapshot_only": False, "request_key": "signed-commit",
+        "preview_token": preview.preview_token, "expected_hash": preview.source_configuration_hash})
+    result = await distill_entity(entity.id, commit, session, user)
+    assert len(calls) == 1
+    assert result.capability_candidates[0].config_template == preview.capability_candidates[0].config_template
+    next_preview = await distill_entity(entity.id, body, session, user)
+    memory.content = "Changed lesson"
+    await session.flush()
+    with pytest.raises(ConflictError, match="changed"):
+        await distill_entity(entity.id, commit.model_copy(update={"request_key": "stale-commit",
+            "preview_token": next_preview.preview_token, "expected_hash": next_preview.source_configuration_hash}),
+            session, user)
+    assert len(calls) == 2
+    from app.services.learning_preview import restore
+    with pytest.raises(ConflictError):
+        restore(next_preview.preview_token + "tampered", {})
+
+
+@pytest.mark.asyncio
+async def test_reap_cannot_write_runtime_during_reserved_upgrade(session, instance_factory, monkeypatch):
+    from app.api.v1.learning import reap_instance
+    from app.schemas.learning import ReapRequest
+    from app.services.config_upgrades import apply, create, preview
+
+    async def authorized(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.api.v1.learning.require_workspace_permission", authorized)
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    instance = await instance_factory()
+    actor = User(username=str(uuid4()), email="reap-gate@example.test", password_hash="fixture")
+    session.add(actor)
+    await session.flush()
+    plan = await preview(session, instance.entity_id, {})
+    upgrade = await create(session, plan, actor=actor.id, key="reap-gate", expected_hash=plan["preview_hash"])
+    await apply(session, upgrade)
+    before = dict(instance.runtime_config or {})
+    with pytest.raises(ConflictError, match="reserved"):
+        await reap_instance(instance.id, ReapRequest(request_key="reap-once", expected_hash="unused"),
+                            session, SimpleNamespace(user_id=actor.id))
+    assert (instance.runtime_config or {}) == before

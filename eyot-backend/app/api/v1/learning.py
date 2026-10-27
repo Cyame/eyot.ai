@@ -388,8 +388,20 @@ async def distill_entity(
     #    instance has no org provider configured).
     engine_used = body.engine
     warnings: list[str] = []
+    from app.services import learning_preview
+    preview_context = None
+    frozen = None
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        preview_context = await learning_preview.source(db, body, current_user.user_id, entity_id)
+        if not body.snapshot_only and body.preview_token:
+            frozen = learning_preview.restore(body.preview_token, preview_context)
+        elif not body.snapshot_only and body.engine == "llm":
+            from app.services.config_upgrades import reject
+            raise reject("preview_required", "LLM learning requires the signed preview result")
     try:
-        if body.engine == "llm":
+        if frozen is not None:
+            result, engine_used, warnings = frozen
+        elif body.engine == "llm":
             instance = await _get_first_instance_for_entity(db, entity_id)
             provider = None
             model = None
@@ -420,6 +432,12 @@ async def distill_entity(
             raise NotFoundError(exc.code, exc.message_key, exc.message) from exc
         raise ValidationError(exc.code, exc.message_key, exc.message) from exc
 
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from dataclasses import asdict
+
+        from app.core.asset_contract import validate_assets
+        validate_assets([asdict(candidate) for candidate in result.capability_candidates])
+
     check_source(
         db,
         body,
@@ -432,6 +450,8 @@ async def distill_entity(
         return await finish_learning(
             db,
             DistillResultOut(
+                preview_token=(learning_preview.issue(preview_context, result, engine_used, warnings)
+                               if preview_context is not None else None),
                 capability_candidates=[
                     CapabilityCandidateOut(
                         name=c.name,
@@ -665,6 +685,10 @@ async def reap_instance(
         "can_view_workspace",
         x_organization_id=x_organization_id,
     )
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED and not body.snapshot_only:
+        from app.services.config_upgrades import assert_entity_mutable
+        await assert_entity_mutable(db, instance.entity_id)
 
     # 1. Pull memory entries visible to this instance.
     mem_q = (

@@ -45,3 +45,16 @@ it('requires a fresh preview after a conflict', async () => {
   expect(JSON.parse(String(mocked.mock.calls[2][1]?.body)).snapshot_only).toBe(true);
   expect(JSON.parse(String(mocked.mock.calls[3][1]?.body)).expected_hash).toBe('new');
 });
+it('carries the signed preview through commit and transport retries', async () => {
+  mocked
+    .mockResolvedValueOnce({ source_configuration_hash: 'hash', preview_token: 'signed-result' })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({});
+  await expect(learningCommit('/signed-test', { engine: 'llm' })).rejects.toThrow('offline');
+  await learningCommit('/signed-test', { engine: 'llm' });
+  for (const index of [1, 2]) {
+    expect(JSON.parse(String(mocked.mock.calls[index][1]?.body)).preview_token).toBe(
+      'signed-result',
+    );
+  }
+});

@@ -29,10 +29,12 @@ _VALID_MEMORY_KINDS = frozenset({"experience", "lesson", "decision", "problem", 
 class LearningRequest(BaseModel):
     request_key: str | None = Field(default=None, max_length=128)
     expected_hash: str | None = None
+    preview_token: str | None = Field(default=None, max_length=2_000_000)
 
 
 class LearningResult(BaseModel):
     source_configuration_hash: str | None = None
+    preview_token: str | None = None
     application_status: str = "pending_restart"
 
 

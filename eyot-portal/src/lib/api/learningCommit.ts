@@ -2,6 +2,7 @@ import i18n from '@/i18n';
 import { ApiError, api } from '@/lib/api';
 
 type Preview = {
+  preview_token?: string | null;
   source_configuration_hash?: string | null;
   capability_candidates?: { name: string }[];
   capability_distilled?: { name?: string }[];
@@ -10,7 +11,10 @@ type Preview = {
   has_knowledge?: string[];
   capability_promoted_count?: number;
 };
-const pending = new Map<string, { request_key: string; expected_hash: string }>();
+const pending = new Map<
+  string,
+  { request_key: string; expected_hash: string; preview_token?: string }
+>();
 /** Preserve a request key after an ambiguous network failure so Retry replays it. */
 export async function learningCommit<T>(path: string, body: Record<string, unknown>): Promise<T> {
   if (body.snapshot_only || body.request_key) {
@@ -45,6 +49,7 @@ export async function learningCommit<T>(path: string, body: Record<string, unkno
       commit = {
         request_key: crypto.randomUUID(),
         expected_hash: preview.source_configuration_hash,
+        ...(preview.preview_token ? { preview_token: preview.preview_token } : {}),
       };
       pending.set(identity, commit);
     }
