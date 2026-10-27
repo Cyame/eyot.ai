@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.collaboration import ScheduleAction, validate_cron, validate_timezone
 
 
 class FrontalLobeKanbanCreate(BaseModel):
@@ -41,16 +43,27 @@ class FrontalLobeKanbanOut(BaseModel):
 
 
 class BrainstemScheduleCreate(BaseModel):
-    name: str
-    cron_expr: str
-    action_payload: dict | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=255)
+    cron_expr: str = Field(max_length=100)
+    timezone: str = "Asia/Shanghai"
+    target_entity_id: str | None = None
+    action_payload: ScheduleAction
     enabled: bool = True
+
+    _cron = field_validator("cron_expr")(validate_cron)
+    _timezone = field_validator("timezone")(validate_timezone)
 
 
 class BrainstemScheduleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = None
     cron_expr: str | None = None
-    action_payload: dict | None = None
+    timezone: str | None = None
+    target_entity_id: str | None = None
+    action_payload: ScheduleAction | None = None
     enabled: bool | None = None
 
 
@@ -61,6 +74,10 @@ class BrainstemScheduleOut(BaseModel):
     central_hub_id: str
     name: str
     cron_expr: str
+    timezone: str
+    target_entity_id: str | None = None
+    last_error_code: str | None = None
+    skipped_count: int = 0
     action_payload: dict | None = None
     enabled: bool
     last_run_at: datetime | None = None

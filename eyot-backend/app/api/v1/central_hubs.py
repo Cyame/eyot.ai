@@ -1164,7 +1164,12 @@ async def create_brainstem_schedule(
     data = body.model_dump()
     # v4.8: prime next_run_at from cron_expr so the runner can schedule
     # immediately (never left NULL after create).
-    data["next_run_at"] = compute_next_run_at(body.cron_expr)
+    from app.services.schedule_definitions import normalize_action, user_source
+
+    data["target_entity_id"], data["action_payload"] = await normalize_action(
+        db, workspace_id, body.target_entity_id, body.action_payload)
+    data["source_membership_id"] = await user_source(db, workspace_id, current_user.user_id)
+    data["next_run_at"] = compute_next_run_at(body.cron_expr, zone=body.timezone)
     schedule = BrainstemSchedule(central_hub_id=hub.id, **data)
     db.add(schedule)
     await emit(
@@ -1206,7 +1211,7 @@ async def update_brainstem_schedule(
             BrainstemSchedule.id == schedule_id,
             BrainstemSchedule.central_hub_id == hub.id,
             BrainstemSchedule.deleted_at.is_(None),
-        )
+        ).with_for_update()
     )
     schedule = result.scalar_one_or_none()
     if schedule is None:
@@ -1215,11 +1220,35 @@ async def update_brainstem_schedule(
             "errors.central_hub.brainstem_schedule_not_found",
             f"Brainstem schedule '{schedule_id}' not found",
         )
-    for field, value in body.model_dump(exclude_unset=True).items():
+    from app.schemas.collaboration import validate_cron, validate_timezone
+    from app.services.collaboration_runs import cancel_due
+    from app.services.schedule_definitions import invalid, normalize_action, user_source
+
+    changes = body.model_dump(exclude_unset=True)
+    if any(value is None for value in changes.values()):
+        raise invalid("definition_invalid", "Schedule fields cannot be null")
+    if changes == {"enabled": False}:
+        await cancel_due(db, schedule_id=schedule.id)
+        schedule.enabled, schedule.next_run_at = False, None
+        await db.commit()
+        await db.refresh(schedule)
+        return schedule
+    for field in ("cron_expr", "timezone"):
+        if field in changes:
+            try:
+                (validate_cron if field == "cron_expr" else validate_timezone)(changes[field])
+            except ValueError as exc:
+                raise invalid("definition_invalid", str(exc)) from exc
+    target, action = await normalize_action(
+        db, workspace_id, changes.get("target_entity_id", schedule.target_entity_id),
+        changes.get("action_payload", schedule.action_payload))
+    await cancel_due(db, schedule_id=schedule.id, code="collaboration.schedule_changed")
+    for field, value in changes.items():
         setattr(schedule, field, value)
-    # v4.8: a cron_expr change must re-prime next_run_at from the new schedule.
-    if "cron_expr" in body.model_dump(exclude_unset=True):
-        schedule.next_run_at = compute_next_run_at(schedule.cron_expr)
+    schedule.target_entity_id, schedule.action_payload = target, action
+    schedule.source_membership_id = await user_source(db, workspace_id, current_user.user_id)
+    schedule.last_error_code = None
+    schedule.next_run_at = compute_next_run_at(schedule.cron_expr, zone=schedule.timezone) if schedule.enabled else None
     await db.commit()
     await db.refresh(schedule)
     return schedule
@@ -1249,7 +1278,7 @@ async def delete_brainstem_schedule(
             BrainstemSchedule.id == schedule_id,
             BrainstemSchedule.central_hub_id == hub.id,
             BrainstemSchedule.deleted_at.is_(None),
-        )
+        ).with_for_update()
     )
     schedule = result.scalar_one_or_none()
     if schedule is None:
@@ -1259,6 +1288,9 @@ async def delete_brainstem_schedule(
             f"Brainstem schedule '{schedule_id}' not found",
         )
     schedule.soft_delete()
+    from app.services.collaboration_runs import cancel_due
+
+    await cancel_due(db, schedule_id=schedule.id)
     await emit(
         SCHEDULE_CANCELLED,
         actor_type="user",

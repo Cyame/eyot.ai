@@ -454,6 +454,17 @@ class TestBrainstemRunner:
 
         wid = _workspace(client, auth_token, "bs-tick")
         inst = await instance_factory(workspace_id=wid)
+        from app.models.user import User
+        from app.models.workspace import Passage
+
+        user = await session.scalar(select(User).where(User.username == "v48meet"))
+        source = await session.scalar(select(Membership).where(
+            Membership.workspace_id == wid, Membership.user_id == user.id))
+        target = Membership(workspace_id=wid, instance_id=inst.id, posx=4, posy=4)
+        session.add(target)
+        await session.flush()
+        a, b = sorted([source.id, target.id])
+        session.add(Passage(workspace_id=wid, from_membership_id=a, to_membership_id=b))
         await session.commit()
         resp = client.post(
             f"/api/v1/central-hubs/{wid}/brainstem/schedules",
@@ -461,7 +472,7 @@ class TestBrainstemRunner:
             json={
                 "name": "tick",
                 "cron_expr": "* * * * *",
-                "action_payload": {"instance_id": inst.id, "delivery_mode": "wake"},
+                "action_payload": {"instance_id": inst.id, "text": "scheduled work", "delivery_mode": "wake"},
             },
         )
         assert resp.status_code == 201
@@ -469,7 +480,7 @@ class TestBrainstemRunner:
         sched = await session.get(BrainstemSchedule, schedule_id)
         assert sched.next_run_at is not None
         sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
-        sched.action_payload = {"instance_id": inst.id, "delivery_mode": "notify"}
+        sched.action_payload = {"text": "scheduled note", "delivery_mode": "notify"}
         await session.commit()
 
         fired = await brainstem_tick(db=session)
@@ -484,7 +495,8 @@ class TestBrainstemRunner:
         ).scalars().all()
         assert len(rows) == 1
         assert rows[0].delivery_mode == "notify"
-        assert rows[0].payload == {"instance_id": inst.id, "delivery_mode": "notify"}
+        assert rows[0].payload["text"] == "scheduled note"
+        assert rows[0].payload["collaboration_run_id"]
 
         await session.refresh(sched)
         assert sched.last_run_at is not None
@@ -516,7 +528,7 @@ class TestBrainstemRunner:
                 "name": "disabled",
                 "cron_expr": "* * * * *",
                 "enabled": False,
-                "action_payload": {"instance_id": inst.id},
+                "action_payload": {"instance_id": inst.id, "text": "scheduled work"},
             },
         )
         assert r1.status_code == 201
@@ -537,15 +549,18 @@ class TestBrainstemRunner:
 
     @pytest.mark.asyncio
     async def test_patch_cron_expr_reprimes_next_run(
-        self, client: TestClient, auth_token: str, session
+        self, client: TestClient, auth_token: str, session, instance_factory
     ) -> None:
         from app.models.central_hub import BrainstemSchedule
 
         wid = _workspace(client, auth_token, "bs-patch")
+        inst = await instance_factory(workspace_id=wid)
+        await session.commit()
         r = client.post(
             f"/api/v1/central-hubs/{wid}/brainstem/schedules",
             headers=_h(auth_token),
-            json={"name": "repatch", "cron_expr": "* * * * *"},
+            json={"name": "repatch", "cron_expr": "* * * * *",
+                  "target_entity_id": inst.entity_id, "action_payload": {"text": "scheduled work"}},
         )
         assert r.status_code == 201
         schedule_id = r.json()["id"]

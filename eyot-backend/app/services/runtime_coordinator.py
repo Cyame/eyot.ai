@@ -142,6 +142,12 @@ async def run_coordinator() -> None:
                 async with get_session_factory()() as db:
                     await reconcile(db)
                     await db.commit()
+            if tick % 2 == 0:
+                from app.services.collaboration_runs import advance_runs
+
+                async with get_session_factory()() as db:
+                    await advance_runs(db)
+                    await db.commit()
         except asyncio.CancelledError:
             raise
         except Exception:

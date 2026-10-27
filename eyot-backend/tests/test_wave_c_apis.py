@@ -241,8 +241,9 @@ class TestBrainRegions:
         )
         return resp.json()["id"]
 
-    def test_frontal_brainstem_cerebellum(
-        self, client: TestClient, auth_token: str
+    @pytest.mark.asyncio
+    async def test_frontal_brainstem_cerebellum(
+        self, client: TestClient, auth_token: str, session, instance_factory
     ) -> None:
         wid = self._workspace_id(client, auth_token)
         kanban = client.post(
@@ -251,10 +252,13 @@ class TestBrainRegions:
             json={"title": "Task A", "position": 0},
         )
         assert kanban.status_code == 201
+        inst = await instance_factory(workspace_id=wid)
+        await session.commit()
         schedule = client.post(
             f"/api/v1/central-hubs/{wid}/brainstem/schedules",
             headers=_h(auth_token),
-            json={"name": "daily", "cron_expr": "0 9 * * *"},
+            json={"name": "daily", "cron_expr": "0 9 * * *", "target_entity_id": inst.entity_id,
+                  "action_payload": {"text": "daily work"}},
         )
         assert schedule.status_code == 201
         cerebellum = client.get(
