@@ -1,0 +1,114 @@
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import func, select
+
+from app.core.asset_contract import validate_assets
+from app.core.config import settings
+from app.core.effective_config import resolve_effective_config
+from app.core.errors import ConflictError, ValidationError
+from app.core.gene_versions import publish_version
+from app.models.ai_gene import AiGene
+from app.models.capability_market import CapabilityMarketEntry
+from app.models.entity import Entity
+from app.models.gene_version import GeneVersion
+from app.models.junctions import EntityAiGene, EntityCapability
+from app.models.knowledge import KnowledgeEntry
+from app.models.learning_operation import LearningOperation
+from app.models.memory import Memory
+from app.models.organization import Namespace
+from app.models.user import User
+from app.schemas.learning import DistillRequest
+from app.services.clone import clone_entity
+
+
+@pytest.mark.asyncio
+async def test_clone_private_graph_pins_and_credentials(session, entity_factory, monkeypatch):
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    entity = await entity_factory(has_knowledge=["manual", "secret"])
+    ns = await session.get(Namespace, entity.namespace_id)
+    gene = AiGene(slug="clone-gene", name="Source", scope="org", organization_id=ns.org_id)
+    cap = CapabilityMarketEntry(name="native-skill", type="skill", scope="org", organization_id=ns.org_id,
+        config_template={"body": "Do the work", "credential_refs": {"TOKEN": "secret"}}, created_via="manual")
+    session.add_all([gene, cap])
+    await session.flush()
+    first = await publish_version(session, gene, manifest={"capabilities": [
+        {"name": "gene-skill", "type": "skill", "config_template": {"body": "old release"}}]})
+    await publish_version(session, gene, manifest={"capabilities": []}, version="v0.1.1")
+    session.add_all([
+        EntityAiGene(entity_id=entity.id, ai_gene_id=gene.id, gene_version_id=first.id),
+        EntityCapability(entity_id=entity.id, capability_id=cap.id),
+        KnowledgeEntry(key="manual", title="Manual", body="Useful instructions", content_kind="document",
+                       scope="org", organization_id=ns.org_id),
+        KnowledgeEntry(key="secret", title="Token", body="", content_kind="credential",
+                       credential_encrypted="source-secret", scope="org", organization_id=ns.org_id),
+    ])
+    await session.flush()
+    cloned = await clone_entity(session, source_id=entity.id, actor_user_id="actor")
+    link = await session.scalar(select(EntityAiGene).where(EntityAiGene.entity_id == cloned.id))
+    assert link.ai_gene_id != gene.id and link.gene_version_id != first.id
+    pinned = await session.get(GeneVersion, link.gene_version_id)
+    assert pinned.version == "v0.1.0" and pinned.manifest == first.manifest
+    owned = await session.scalar(select(EntityCapability).where(EntityCapability.entity_id == cloned.id))
+    assert owned.capability_id != cap.id
+    credentials = list(await session.scalars(select(KnowledgeEntry).where(
+        KnowledgeEntry.key.in_(cloned.has_knowledge), KnowledgeEntry.content_kind == "credential")))
+    assert len(credentials) == 1 and credentials[0].binding_status == "unbound"
+    assert credentials[0].credential_encrypted is None and credentials[0].body == ""
+    gene.soft_delete()
+    cap.soft_delete()
+    entity.soft_delete()
+    await session.flush()
+    effective = await resolve_effective_config(session, cloned)
+    assets = validate_assets(effective["default_capabilities"])["assets"]
+    assert {a["name"] for a in assets} == {"gene-skill", "native-skill"}
+    native = next(a for a in assets if a["name"] == "native-skill")
+    assert native["config"]["credential_refs"]["TOKEN"] == credentials[0].key
+
+
+@pytest.mark.asyncio
+async def test_clone_requires_legacy_classification(session, entity_factory, monkeypatch):
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    entity = await entity_factory(has_knowledge=["legacy"])
+    ns = await session.get(Namespace, entity.namespace_id)
+    session.add(KnowledgeEntry(key="legacy", title="Unknown", body="possibly secret",
+                               scope="org", organization_id=ns.org_id))
+    await session.flush()
+    with pytest.raises(ValidationError, match="Classify"):
+        await clone_entity(session, source_id=entity.id, actor_user_id="actor")
+
+
+@pytest.mark.asyncio
+async def test_distill_preview_commit_replay_and_stale_source(session, instance_factory, monkeypatch):
+    from app.api.v1.learning import distill_entity
+    async def authorized(*args, **kwargs):
+        return None
+    monkeypatch.setattr("app.api.v1.learning.require_workspace_permission", authorized)
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    inst = await instance_factory()
+    user = User(username=str(uuid4()), email="learning@example.test", password_hash="fixture")
+    memory = Memory(entity_id=inst.entity_id, kind="lesson", key="shell-check", content="Check exit status")
+    session.add_all([user, memory])
+    await session.flush()
+    actor = SimpleNamespace(user_id=user.id)
+    body = DistillRequest(target_skill_slug="learned", snapshot_only=True)
+    before = await session.scalar(select(func.count()).select_from(CapabilityMarketEntry))
+    preview = await distill_entity(inst.entity_id, body, session, actor)
+    assert preview.application_status == "preview" and preview.source_configuration_hash
+    assert await session.scalar(select(func.count()).select_from(CapabilityMarketEntry)) == before
+    write = body.model_copy(update={"snapshot_only": False, "request_key": "once",
+                                   "expected_hash": preview.source_configuration_hash})
+    result = await distill_entity(inst.entity_id, write, session, actor)
+    replay = await distill_entity(inst.entity_id, write, session, actor)
+    assert replay == result.model_dump(mode="json")
+    assert await session.scalar(select(func.count()).select_from(LearningOperation)) == 1
+    entity = await session.get(Entity, inst.entity_id)
+    caps = (await resolve_effective_config(session, entity))["default_capabilities"]
+    assert validate_assets(caps)["assets"][0]["config"]["body"] == "Check exit status"
+    preview = await distill_entity(inst.entity_id, body, session, actor)
+    session.add(Memory(entity_id=inst.entity_id, kind="lesson", key="shell-new", content="Another lesson"))
+    await session.flush()
+    with pytest.raises(ConflictError):
+        await distill_entity(inst.entity_id, write.model_copy(update={"request_key": "second",
+            "expected_hash": preview.source_configuration_hash}), session, actor)

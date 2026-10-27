@@ -30,6 +30,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
 from app.core.capabilities import upsert_capability
+from app.core.config import settings
 from app.core.distillation import (
     AggregatingDistiller,
     CapabilityCandidate,
@@ -79,6 +80,7 @@ from app.schemas.learning import (
     TransmuteRequest,
     TransmuteResultOut,
 )
+from app.services.learning_commit import check_source, direct_capabilities
 
 router = APIRouter(prefix="/learning", tags=["Learning"])
 add_error_responses(router)
@@ -103,10 +105,12 @@ async def _get_workspace_id_for_entity(db: DB, entity_id: str) -> str:
     Raises NotFoundError if the entity has no instance (and thus no workspace).
     """
     result = await db.execute(
-        select(Instance.workspace_id).where(
+        select(Instance.workspace_id)
+        .where(
             Instance.entity_id == entity_id,
             Instance.deleted_at.is_(None),
-        ).limit(1)
+        )
+        .limit(1)
     )
     workspace_id = result.scalar_one_or_none()
     if workspace_id is None:
@@ -118,9 +122,7 @@ async def _get_workspace_id_for_entity(db: DB, entity_id: str) -> str:
     return workspace_id
 
 
-async def _get_first_instance_for_entity(
-    db: DB, entity_id: str
-) -> Instance | None:
+async def _get_first_instance_for_entity(db: DB, entity_id: str) -> Instance | None:
     """Return the first active Instance of *entity_id* (or None)."""
     result = await db.execute(
         select(Instance)
@@ -148,7 +150,9 @@ def _manifest_to_candidates(manifest: dict) -> list[CapabilityCandidate]:
     prompt = manifest.get("prompt") or ""
     for name in (manifest.get("commands") or [])[:_MAX_COMMANDS_CANDIDATES]:
         if name and name not in seen:
-            candidates.append(CapabilityCandidate(name=name, type="command"))
+            candidates.append(
+                CapabilityCandidate(name=name, type="command", config_template={"template": prompt + "\n{{args}}"})
+            )
             seen.add(name)
     for name in (manifest.get("skills") or [])[:_MAX_COMMANDS_CANDIDATES]:
         if name and name not in seen:
@@ -157,7 +161,7 @@ def _manifest_to_candidates(manifest: dict) -> list[CapabilityCandidate]:
                     name=name,
                     type="skill",
                     description=prompt or None,
-                    config_template={"prompt": prompt} if prompt else None,
+                    config_template={"body": prompt},
                 )
             )
             seen.add(name)
@@ -290,13 +294,10 @@ async def get_memory_summary(
     sample_lessons: list[str] = [row[0] for row in lesson_result if row[0]]
 
     # 5. Sample keys by kind (up to 5 per kind).
-    keys_q = (
-        select(Memory.kind, Memory.key)
-        .where(
-            Memory.entity_id == entity_id,
-            Memory.key.isnot(None),
-            Memory.deleted_at.is_(None),
-        )
+    keys_q = select(Memory.kind, Memory.key).where(
+        Memory.entity_id == entity_id,
+        Memory.key.isnot(None),
+        Memory.deleted_at.is_(None),
     )
     if kind is not None:
         keys_q = keys_q.where(Memory.kind.in_(kind))
@@ -351,6 +352,12 @@ async def distill_entity(
     Requires ``editor`` role in the entity's workspace.
     Emits ``LEARNING_DISTILLATION_COMPLETED`` inside the transaction.
     """
+    from app.services.learning_commit import begin as begin_learning
+    from app.services.learning_commit import finish as finish_learning
+
+    cached = await begin_learning(db, body, current_user.user_id, "distill_entity", entity_id)
+    if cached is not None:
+        return cached
     # 1. Find Entity.
     emp = await db.get(Entity, entity_id)
     if emp is None or emp.deleted_at is not None:
@@ -391,15 +398,11 @@ async def distill_entity(
                     resolve_provider_for_instance,
                 )
 
-                provider, model = await resolve_provider_for_instance(
-                    db, instance.id
-                )
+                provider, model = await resolve_provider_for_instance(db, instance.id)
             if provider is None:
                 engine_used = "heuristic"
                 warnings.append("llm_unavailable_degraded_to_heuristic")
-                result = await AggregatingDistiller().distill(
-                    entity_id, request=body, session=db
-                )
+                result = await AggregatingDistiller().distill(entity_id, request=body, session=db)
             else:
                 from app.models.organization import Organization
                 from app.services.llm.org_provider import (
@@ -407,23 +410,46 @@ async def distill_entity(
                 )
 
                 organization = await db.get(Organization, provider.organization_id)
-                llm_client = build_llm_client_from_org_provider(
-                    provider, model=model, organization=organization
-                )
-                manifest = await LLMDistiller(llm_client).distill(
-                    entity_id, session=db
-                )
-                result = await _result_from_llm_manifest(
-                    db, entity_id, body, manifest
-                )
+                llm_client = build_llm_client_from_org_provider(provider, model=model, organization=organization)
+                manifest = await LLMDistiller(llm_client).distill(entity_id, session=db)
+                result = await _result_from_llm_manifest(db, entity_id, body, manifest)
         else:
-            result = await AggregatingDistiller().distill(
-                entity_id, request=body, session=db
-            )
+            result = await AggregatingDistiller().distill(entity_id, request=body, session=db)
     except DistillationError as exc:
         if exc.code == "entity.not_found":
             raise NotFoundError(exc.code, exc.message_key, exc.message) from exc
         raise ValidationError(exc.code, exc.message_key, exc.message) from exc
+
+    check_source(
+        db,
+        body,
+        [
+            {"name": c.name, "type": c.type, "config": c.config_template, "description": c.description}
+            for c in result.capability_candidates
+        ],
+    )
+    if body.snapshot_only:
+        return await finish_learning(
+            db,
+            DistillResultOut(
+                capability_candidates=[
+                    CapabilityCandidateOut(
+                        name=c.name,
+                        type=c.type,
+                        description=c.description,
+                        config_template=c.config_template,
+                        required_knowledge=c.required_knowledge,
+                    )
+                    for c in result.capability_candidates
+                ],
+                gene_suggestion=result.gene_suggestion,
+                engine_used=engine_used,
+                warnings=warnings,
+                aggregated_memory=result.aggregated_memory,
+                source_entity_id=entity_id,
+                source_preset_slug=result.source_preset_slug,
+            ),
+        )
 
     # 5. Persist candidates to capability_market (idempotent by name).
     candidate_names = [c.name for c in result.capability_candidates]
@@ -467,6 +493,14 @@ async def distill_entity(
             )
         )
 
+    from app.core.config import settings
+
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.capabilities import attach_entity_capability, bump_entity_migration_hash
+
+        for cap in created_caps:
+            await attach_entity_capability(db, entity_id=entity_id, capability_id=cap.id)
+        await bump_entity_migration_hash(db, emp)
     # 6. Emit event within the same transaction.
     await emit(
         LEARNING_DISTILLATION_COMPLETED,
@@ -493,17 +527,19 @@ async def distill_entity(
     )
 
     # 7. Commit.
-    await db.commit()
 
-    return DistillResultOut(
-        capability_candidates=created_caps,
-        capability_market_created=created_count,
-        gene_suggestion=result.gene_suggestion,
-        engine_used=engine_used,
-        warnings=warnings,
-        aggregated_memory=result.aggregated_memory,
-        source_entity_id=entity_id,
-        source_preset_slug=result.source_preset_slug,
+    return await finish_learning(
+        db,
+        DistillResultOut(
+            capability_candidates=created_caps,
+            capability_market_created=created_count,
+            gene_suggestion=result.gene_suggestion,
+            engine_used=engine_used,
+            warnings=warnings,
+            aggregated_memory=result.aggregated_memory,
+            source_entity_id=entity_id,
+            source_preset_slug=result.source_preset_slug,
+        ),
     )
 
 
@@ -600,7 +636,14 @@ async def reap_instance(
     them to the L1 capability_market (via ``created_via="reap"``) and to
     the instance's local runtime_config.
     """
-    instance = await db.get(Instance, instance_id)
+    from app.services.learning_commit import begin as begin_learning
+    from app.services.learning_commit import finish as finish_learning
+
+    cached = await begin_learning(db, body, current_user.user_id, "reap_instance", None, resource_id=instance_id)
+    if cached is not None:
+        return cached
+    instance = await db.scalar(select(Instance).where(
+        Instance.id == instance_id, Instance.deleted_at.is_(None)).with_for_update())
     if instance is None or instance.deleted_at is not None:
         raise NotFoundError(
             "instance.not_found",
@@ -629,8 +672,7 @@ async def reap_instance(
         select(Memory)
         .where(
             Memory.deleted_at.is_(None),
-            (Memory.source_instance_id == instance_id)
-            | (Memory.entity_id == instance.entity_id),
+            (Memory.source_instance_id == instance_id) | (Memory.entity_id == instance.entity_id),
         )
         .order_by(Memory.created_at.asc())
         .limit(body.max_capabilities)
@@ -647,57 +689,67 @@ async def reap_instance(
         seed_text = entry.key or entry.content or entry.kind
         cap_name = _slugify_capability_name(seed_text)
         description = _truncate_for_description(entry.content or entry.key or entry.kind)
-        distilled.append({
-            "name": cap_name,
-            "type": CapabilityType.skill.value,
-            "description": description,
-            "tags": ["auto-distilled"],
-            "source_kind": entry.kind,
-            "source_memory_id": entry.id,
-        })
+        distilled.append(
+            {
+                "name": cap_name,
+                "type": CapabilityType.skill.value,
+                "description": description,
+                "tags": ["auto-distilled"],
+                "source_kind": entry.kind,
+                "source_memory_id": entry.id,
+                "config_template": {"body": entry.content or entry.key or entry.kind},
+            }
+        )
 
+    check_source(db, body, {"instance_id": instance.id, "drafts": distilled, "runtime": instance.runtime_config})
     # 3. snapshot_only → return preview without writing.
     if body.snapshot_only:
-        return ReapResultOut(
-            reaped_at=datetime.now(timezone.utc).isoformat(),
-            instance_id=instance_id,
-            memory_consumed=memory_consumed,
-            capability_distilled=distilled,
-            capability_market_uploaded=0,
-            instance_local_added=0,
-            entity_changed=False,
-        )
-
-    # 4. Write to capability_market (idempotent by name).
-    market_uploaded = 0
-    existing_names: set[str] = set()
-    if distilled:
-        market_q = await db.execute(
-            select(CapabilityMarketEntry.name).where(
-                CapabilityMarketEntry.name.in_([c["name"] for c in distilled]),
-                CapabilityMarketEntry.deleted_at.is_(None),
-            )
-        )
-        existing_names = {row[0] for row in market_q}
-
-    from app.core.resource_scope import load_resource_scope
-    source_scope = await load_resource_scope(db, "entity", entity.id)
-    for cap in distilled:
-        was_existing = cap["name"] in existing_names
-        market_entry = await upsert_capability(
+        return await finish_learning(
             db,
-            name=cap["name"],
-            cap_type=cap["type"],
-            scope="org",
-            organization_id=source_scope.organization_id,
-            description=cap["description"],
-            created_via=CapabilityCreatedVia.reap.value,
-            source_entity_slug=entity.slug,
+            ReapResultOut(
+                reaped_at=datetime.now(timezone.utc).isoformat(),
+                instance_id=instance_id,
+                memory_consumed=memory_consumed,
+                capability_distilled=distilled,
+                capability_market_uploaded=0,
+                instance_local_added=0,
+                entity_changed=False,
+            ),
         )
-        if not was_existing:
-            market_entry.tags = cap["tags"]
-            market_uploaded += 1
-        existing_names.add(cap["name"])
+
+    market_uploaded = 0
+    if not settings.EYOT_GENE_VERSIONS_ENABLED:
+        # 4. Write to capability_market (idempotent by name).
+        existing_names: set[str] = set()
+        if distilled:
+            market_q = await db.execute(
+                select(CapabilityMarketEntry.name).where(
+                    CapabilityMarketEntry.name.in_([c["name"] for c in distilled]),
+                    CapabilityMarketEntry.deleted_at.is_(None),
+                )
+            )
+            existing_names = {row[0] for row in market_q}
+
+        from app.core.resource_scope import load_resource_scope
+
+        source_scope = await load_resource_scope(db, "entity", entity.id)
+        for cap in distilled:
+            was_existing = cap["name"] in existing_names
+            market_entry = await upsert_capability(
+                db,
+                name=cap["name"],
+                cap_type=cap["type"],
+                scope="org",
+                organization_id=source_scope.organization_id,
+                description=cap["description"],
+                config_template=cap["config_template"],
+                created_via=CapabilityCreatedVia.reap.value,
+                source_entity_slug=entity.slug,
+            )
+            if not was_existing:
+                market_entry.tags = cap["tags"]
+                market_uploaded += 1
+            existing_names.add(cap["name"])
 
     # 5. Write to instance runtime_config["reaped_capabilities"] (append).
     runtime_config = dict(instance.runtime_config or {})
@@ -724,16 +776,17 @@ async def reap_instance(
         session=db,
     )
 
-    await db.commit()
-
-    return ReapResultOut(
-        reaped_at=datetime.now(timezone.utc).isoformat(),
-        instance_id=instance_id,
-        memory_consumed=memory_consumed,
-        capability_distilled=distilled,
-        capability_market_uploaded=market_uploaded,
-        instance_local_added=len(distilled),
-        entity_changed=False,
+    return await finish_learning(
+        db,
+        ReapResultOut(
+            reaped_at=datetime.now(timezone.utc).isoformat(),
+            instance_id=instance_id,
+            memory_consumed=memory_consumed,
+            capability_distilled=distilled,
+            capability_market_uploaded=market_uploaded,
+            instance_local_added=len(distilled),
+            entity_changed=False,
+        ),
     )
 
 
@@ -751,6 +804,12 @@ async def promote_entity(
     x_organization_id: XOrgIdHeader = None,
 ) -> PromoteResultOut:
     """Promote an instance's capability set into the Entity (回魂) or fork a new Entity (派生)."""
+    from app.services.learning_commit import begin as begin_learning
+    from app.services.learning_commit import finish as finish_learning
+
+    cached = await begin_learning(db, body, current_user.user_id, "promote_entity", entity_id)
+    if cached is not None:
+        return cached
     entity = await db.get(Entity, entity_id)
     if entity is None or entity.deleted_at is not None:
         raise NotFoundError(
@@ -796,6 +855,20 @@ async def promote_entity(
                 "Instance does not belong to the given Entity",
             )
     else:
+        from app.core.config import settings
+
+        if settings.EYOT_GENE_VERSIONS_ENABLED:
+            candidates = list(
+                await db.scalars(
+                    select(Instance.id).where(Instance.entity_id == entity_id, Instance.deleted_at.is_(None)).limit(2)
+                )
+            )
+            if len(candidates) > 1:
+                raise ValidationError(
+                    "learning.source_required",
+                    "errors.learning.source_required",
+                    "Select the source Instance for promotion",
+                )
         result = await db.execute(
             select(Instance)
             .where(
@@ -830,7 +903,10 @@ async def promote_entity(
 
     existing_caps = await load_entity_capability_dicts(db, entity.id)
     instance_runtime = instance.runtime_config or {}
-    reaped_caps = list(instance_runtime.get("reaped_capabilities", []))
+    reaped_caps = list(
+        instance_runtime.get("reaped_capabilities")
+        or (instance_runtime.get("agent_config") or {}).get("default_capabilities", [])
+    )
     if not reaped_caps:
         reaped_caps = list(existing_caps)
 
@@ -853,7 +929,9 @@ async def promote_entity(
     #     keys (化身→眷族 direction). Atomic with the capability writes.
     knowledge_env = (instance_runtime.get("knowledge") or {}).get("env") or {}
     env_keys = {str(k) for k in knowledge_env.keys() if k}
-    has_knowledge_aggregate = sorted(set(entity.has_knowledge or []) | env_keys)
+    has_knowledge_aggregate = sorted(
+        set(entity.has_knowledge or []) | env_keys | set((instance_runtime.get("knowledge") or {}).get("has", []))
+    )
 
     # 4. Decide prompt snapshot (prefer Entity.system_prompt overlay).
     prompt_regen = entity.system_prompt
@@ -866,21 +944,26 @@ async def promote_entity(
             f"已接入能力：{', '.join(sorted(existing_names))}。"
         )
 
+    check_source(db, body, {"runtime": instance_runtime, "capabilities": merged, "knowledge": has_knowledge_aggregate})
     # 5. snapshot_only → preview without writing.
     if body.snapshot_only:
-        return PromoteResultOut(
-            mode=body.mode,
-            promoted_at=datetime.now(timezone.utc).isoformat(),
-            entity_id=entity_id,
-            entity_promotion_migration_hash=compute_migration_hash(
-                merged, prompt_regen,
+        return await finish_learning(
+            db,
+            PromoteResultOut(
+                mode=body.mode,
+                promoted_at=datetime.now(timezone.utc).isoformat(),
+                entity_id=entity_id,
+                entity_promotion_migration_hash=compute_migration_hash(
+                    merged,
+                    prompt_regen,
+                ),
+                capability_promoted_count=promoted_now,
+                prompt_regenerated=body.include_prompt_regen,
+                new_prompt_preview=prompt_regen or "",
+                outdated_instances_count=0,
+                capability_market_uploaded=0,
+                has_knowledge=has_knowledge_aggregate,
             ),
-            capability_promoted_count=promoted_now,
-            prompt_regenerated=body.include_prompt_regen,
-            new_prompt_preview=prompt_regen or "",
-            outdated_instances_count=0,
-            capability_market_uploaded=0,
-            has_knowledge=has_knowledge_aggregate,
         )
 
     if body.mode == "fork":
@@ -902,7 +985,10 @@ async def promote_entity(
 
         ns = await db.get(Namespace, entity.namespace_id)
         fork_org_id = ns.org_id if ns is not None else None
-        for cap in merged:
+        copied_caps = (
+            (await direct_capabilities(db, entity.id)) + new_caps if settings.EYOT_GENE_VERSIONS_ENABLED else merged
+        )
+        for cap in copied_caps:
             name = cap.get("name") if isinstance(cap, dict) else None
             if not name:
                 continue
@@ -915,11 +1001,13 @@ async def promote_entity(
                 created_via="promote",
                 description=cap.get("description"),
                 config_template=cap.get("config_template") or cap.get("config"),
+                required_knowledge=cap.get("required_knowledge"),
                 source_entity_slug=entity.slug,
             )
-            await attach_entity_capability(
-                db, entity_id=new_entity.id, capability_id=market.id
-            )
+            await attach_entity_capability(db, entity_id=new_entity.id, capability_id=market.id)
+        from app.services.learning_commit import copy_gene_bindings
+
+        await copy_gene_bindings(db, entity.id, new_entity.id, runtime=instance_runtime)
         new_migration_hash = await compute_entity_migration_hash(db, new_entity)
         new_entity.migration_hash = new_migration_hash
 
@@ -938,19 +1026,21 @@ async def promote_entity(
             },
             session=db,
         )
-        await db.commit()
-        return PromoteResultOut(
-            mode="fork",
-            promoted_at=datetime.now(timezone.utc).isoformat(),
-            entity_id=entity_id,
-            new_entity_id=new_entity.id,
-            entity_promotion_migration_hash=new_migration_hash,
-            capability_promoted_count=promoted_now,
-            prompt_regenerated=body.include_prompt_regen,
-            new_prompt_preview=prompt_regen or "",
-            outdated_instances_count=0,
-            capability_market_uploaded=0,
-            has_knowledge=has_knowledge_aggregate,
+        return await finish_learning(
+            db,
+            PromoteResultOut(
+                mode="fork",
+                promoted_at=datetime.now(timezone.utc).isoformat(),
+                entity_id=entity_id,
+                new_entity_id=new_entity.id,
+                entity_promotion_migration_hash=new_migration_hash,
+                capability_promoted_count=promoted_now,
+                prompt_regenerated=body.include_prompt_regen,
+                new_prompt_preview=prompt_regen or "",
+                outdated_instances_count=0,
+                capability_market_uploaded=0,
+                has_knowledge=has_knowledge_aggregate,
+            ),
         )
 
     # 6. Persist via junction (v4.0 §6.4 — JSONB write path removed).
@@ -968,13 +1058,15 @@ async def promote_entity(
             created_via="promote",
             description=cap.get("description"),
             config_template=cap.get("config_template") or cap.get("config"),
+            required_knowledge=cap.get("required_knowledge"),
             source_entity_slug=entity.slug,
         )
-        await attach_entity_capability(
-            db, entity_id=entity.id, capability_id=market.id
-        )
+        await attach_entity_capability(db, entity_id=entity.id, capability_id=market.id)
     if body.include_prompt_regen and prompt_regen:
         entity.system_prompt = prompt_regen
+    from app.services.learning_commit import copy_gene_bindings
+
+    await copy_gene_bindings(db, entity.id, entity.id, runtime=instance_runtime)
     entity.has_knowledge = has_knowledge_aggregate
     new_migration_hash = await compute_entity_migration_hash(db, entity)
     entity.migration_hash = new_migration_hash
@@ -982,18 +1074,13 @@ async def promote_entity(
     market_uploaded = 0
 
     # 7. Count outdated instances (excluding the source instance).
-    sibling_q = (
-        select(Instance)
-        .where(
-            Instance.entity_id == entity_id,
-            Instance.id != instance.id,
-            Instance.deleted_at.is_(None),
-        )
+    sibling_q = select(Instance).where(
+        Instance.entity_id == entity_id,
+        Instance.id != instance.id,
+        Instance.deleted_at.is_(None),
     )
     siblings = (await db.execute(sibling_q)).scalars().all()
-    outdated_count = sum(
-        1 for s in siblings if s.active_hash != new_migration_hash
-    )
+    outdated_count = sum(1 for s in siblings if s.active_hash != new_migration_hash)
 
     # 8. Emit event.
     await emit(
@@ -1012,19 +1099,20 @@ async def promote_entity(
         session=db,
     )
 
-    await db.commit()
-
-    return PromoteResultOut(
-        mode="update",
-        promoted_at=datetime.now(timezone.utc).isoformat(),
-        entity_id=entity_id,
-        entity_promotion_migration_hash=new_migration_hash,
-        capability_promoted_count=promoted_now,
-        prompt_regenerated=body.include_prompt_regen,
-        new_prompt_preview=prompt_regen or "",
-        outdated_instances_count=outdated_count,
-        capability_market_uploaded=market_uploaded,
-        has_knowledge=has_knowledge_aggregate,
+    return await finish_learning(
+        db,
+        PromoteResultOut(
+            mode="update",
+            promoted_at=datetime.now(timezone.utc).isoformat(),
+            entity_id=entity_id,
+            entity_promotion_migration_hash=new_migration_hash,
+            capability_promoted_count=promoted_now,
+            prompt_regenerated=body.include_prompt_regen,
+            new_prompt_preview=prompt_regen or "",
+            outdated_instances_count=outdated_count,
+            capability_market_uploaded=market_uploaded,
+            has_knowledge=has_knowledge_aggregate,
+        ),
     )
 
 
@@ -1051,6 +1139,12 @@ async def transmute_entity(
     NOT mutated and capability_market is NOT touched. Only the new
     BaseClass row is created.
     """
+    from app.services.learning_commit import begin as begin_learning
+    from app.services.learning_commit import finish as finish_learning
+
+    cached = await begin_learning(db, body, current_user.user_id, "transmute_entity", entity_id)
+    if cached is not None:
+        return cached
     entity = await db.get(Entity, entity_id)
     if entity is None or entity.deleted_at is not None:
         raise NotFoundError(
@@ -1061,10 +1155,12 @@ async def transmute_entity(
 
     # Find an workspace for the entity to scope auth.
     inst_q = await db.execute(
-        select(Instance.workspace_id).where(
+        select(Instance.workspace_id)
+        .where(
             Instance.entity_id == entity_id,
             Instance.deleted_at.is_(None),
-        ).limit(1)
+        )
+        .limit(1)
     )
     workspace_id = inst_q.scalar_one_or_none()
     if workspace_id is None:
@@ -1093,12 +1189,20 @@ async def transmute_entity(
     )
     from app.models.organization import Namespace
 
-    entity_caps = await load_entity_capability_dicts(db, entity.id)
-    gene_refs = [
-        g["slug"] for g in await load_entity_ai_gene_dicts(db, entity)
-        if g.get("slug")
-    ]
+    entity_caps = (
+        await direct_capabilities(db, entity.id)
+        if settings.EYOT_GENE_VERSIONS_ENABLED
+        else await load_entity_capability_dicts(db, entity.id)
+    )
+    gene_refs = [g["slug"] for g in await load_entity_ai_gene_dicts(db, entity) if g.get("slug")]
     entity_has_knowledge = sorted(set(entity.has_knowledge or []))
+    resolved_prompt = entity.system_prompt or ""
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.effective_config import resolve_effective_config
+        from app.core.knowledge_spawn import compute_has_knowledge
+        entity_has_knowledge = sorted(await compute_has_knowledge(db, entity))
+        resolved_prompt = (await resolve_effective_config(db, entity)).get("system_prompt", resolved_prompt)
+
     ns = await db.get(Namespace, entity.namespace_id)
     entity_org_id = ns.org_id if ns is not None else None
     manifest = {
@@ -1108,7 +1212,7 @@ async def transmute_entity(
         "default_capabilities": list(entity_caps),
         "default_gene_refs": list(gene_refs),
         "has_knowledge": entity_has_knowledge,
-        "system_prompt": entity.system_prompt or "",
+        "system_prompt": resolved_prompt,
     }
 
     # 2. Slug uniqueness check.
@@ -1125,16 +1229,20 @@ async def transmute_entity(
             f"BaseClass slug {body.target_base_class_slug!r} is already taken",
         )
 
+    check_source(db, body, manifest)
     # 3. snapshot_only → preview without writing.
     if body.snapshot_only:
-        return TransmuteResultOut(
-            new_base_class_id="",
-            new_base_class_slug=body.target_base_class_slug,
-            new_base_class_name=body.target_base_class_name,
-            manifest_preview=manifest,
-            source_entity_id=entity_id,
-            default_gene_refs=list(gene_refs),
-            has_knowledge=entity_has_knowledge,
+        return await finish_learning(
+            db,
+            TransmuteResultOut(
+                new_base_class_id="",
+                new_base_class_slug=body.target_base_class_slug,
+                new_base_class_name=body.target_base_class_name,
+                manifest_preview=manifest,
+                source_entity_id=entity_id,
+                default_gene_refs=list(gene_refs),
+                has_knowledge=entity_has_knowledge,
+            ),
         )
 
     # 4. Create BaseClass (org scope) + base_class_capabilities junction
@@ -1163,10 +1271,9 @@ async def transmute_entity(
             created_via="manual",
             description=cap.get("description"),
             config_template=cap.get("config_template") or cap.get("config"),
+            required_knowledge=cap.get("required_knowledge"),
         )
-        await attach_base_class_capability(
-            db, base_class_id=new_bc.id, capability_id=market.id
-        )
+        await attach_base_class_capability(db, base_class_id=new_bc.id, capability_id=market.id)
     if gene_refs:
         gene_q = await db.execute(
             select(AiGene).where(
@@ -1175,10 +1282,11 @@ async def transmute_entity(
             )
         )
         for gene in gene_q.scalars().all():
-            await attach_base_class_ai_gene(
-                db, base_class_id=new_bc.id, ai_gene_id=gene.id
-            )
+            await attach_base_class_ai_gene(db, base_class_id=new_bc.id, ai_gene_id=gene.id)
 
+    from app.services.learning_commit import copy_gene_bindings
+
+    await copy_gene_bindings(db, entity.id, new_bc.id, base_class=True)
     # 5. Emit event.
     await emit(
         LEARNING_TRANSMUTED,
@@ -1194,17 +1302,19 @@ async def transmute_entity(
         session=db,
     )
 
-    await db.commit()
     await db.refresh(new_bc)
 
-    return TransmuteResultOut(
-        new_base_class_id=new_bc.id,
-        new_base_class_slug=new_bc.slug,
-        new_base_class_name=new_bc.name,
-        manifest_preview=manifest,
-        source_entity_id=entity_id,
-        default_gene_refs=list(gene_refs),
-        has_knowledge=entity_has_knowledge,
+    return await finish_learning(
+        db,
+        TransmuteResultOut(
+            new_base_class_id=new_bc.id,
+            new_base_class_slug=new_bc.slug,
+            new_base_class_name=new_bc.name,
+            manifest_preview=manifest,
+            source_entity_id=entity_id,
+            default_gene_refs=list(gene_refs),
+            has_knowledge=entity_has_knowledge,
+        ),
     )
 
 
@@ -1236,17 +1346,29 @@ async def combine_capabilities(
     **before** the snapshot_only branch so preview and write modes behave
     identically — no DB write precedes validation.
     """
+    from app.services.learning_commit import begin as begin_learning
+    from app.services.learning_commit import finish as finish_learning
+
+    cached = await begin_learning(db, body, current_user.user_id, "combine_capabilities", body.entity_id)
+    if cached is not None:
+        return cached
     from app.core.errors import EyotError
     from app.core.org_scope import resolve_current_org_id, scoped_visibility_clause
     from app.core.resource_scope import load_resource_scope
+
     org_id = await resolve_current_org_id(db, current_user.user_id, x_organization_id)
     if org_id is None and (body.entity_id or body.base_class_id):
-        target_scope = await load_resource_scope(db, "entity" if body.entity_id else "base_class",
-                                                 body.entity_id or body.base_class_id)
+        target_scope = await load_resource_scope(
+            db, "entity" if body.entity_id else "base_class", body.entity_id or body.base_class_id
+        )
         org_id = target_scope.organization_id
     if org_id is None:
-        raise EyotError("organization.context_required", "errors.organization.context_required",
-                        "Select an organization", status_code=400)
+        raise EyotError(
+            "organization.context_required",
+            "errors.organization.context_required",
+            "Select an organization",
+            status_code=400,
+        )
     # 1. Validate all referenced capabilities exist.
     cap_q = await db.execute(
         select(CapabilityMarketEntry).where(
@@ -1269,9 +1391,7 @@ async def combine_capabilities(
     from app.core.capabilities import build_capabilities_manifest
 
     manifest = {
-        "capabilities": build_capabilities_manifest(
-            [found[n] for n in body.capability_names]
-        ),
+        "capabilities": build_capabilities_manifest([found[n] for n in body.capability_names]),
         "tools": [],
         "scripts": {},
         "runtime_config": {},
@@ -1331,15 +1451,19 @@ async def combine_capabilities(
             namespace_id=base_class_target.namespace_id,
         )
 
+    check_source(db, body, manifest)
     # 5. snapshot_only → preview without writing.
     if body.snapshot_only:
-        return CombineResultOut(
-            new_gene_id="",
-            new_gene_slug=body.gene_slug,
-            referenced_capabilities=list(body.capability_names),
-            manifest_preview=manifest,
-            entity_id=body.entity_id,
-            base_class_id=body.base_class_id,
+        return await finish_learning(
+            db,
+            CombineResultOut(
+                new_gene_id="",
+                new_gene_slug=body.gene_slug,
+                referenced_capabilities=list(body.capability_names),
+                manifest_preview=manifest,
+                entity_id=body.entity_id,
+                base_class_id=body.base_class_id,
+            ),
         )
 
     # 6. Create AiGene.
@@ -1354,6 +1478,13 @@ async def combine_capabilities(
     db.add(new_gene)
     await db.flush()
 
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from app.core.asset_contract import validate_assets
+        from app.core.gene_versions import publish_version
+
+        validate_assets(manifest["capabilities"])
+        await publish_version(db, new_gene, manifest=manifest)
+
     # 7. v4.6 §6.4: 组合后按产品选择绑定层 — entity_ai_genes / base_class_ai_genes。
     from app.core.capabilities import (
         attach_base_class_ai_gene,
@@ -1361,13 +1492,9 @@ async def combine_capabilities(
     )
 
     if entity_target is not None:
-        await attach_entity_ai_gene(
-            db, entity_id=entity_target.id, ai_gene_id=new_gene.id
-        )
+        await attach_entity_ai_gene(db, entity_id=entity_target.id, ai_gene_id=new_gene.id)
     if base_class_target is not None:
-        await attach_base_class_ai_gene(
-            db, base_class_id=base_class_target.id, ai_gene_id=new_gene.id
-        )
+        await attach_base_class_ai_gene(db, base_class_id=base_class_target.id, ai_gene_id=new_gene.id)
 
     # 8. Emit event.
     await emit(
@@ -1385,14 +1512,16 @@ async def combine_capabilities(
         session=db,
     )
 
-    await db.commit()
     await db.refresh(new_gene)
 
-    return CombineResultOut(
-        new_gene_id=new_gene.id,
-        new_gene_slug=new_gene.slug,
-        referenced_capabilities=list(body.capability_names),
-        manifest_preview=manifest,
-        entity_id=body.entity_id,
-        base_class_id=body.base_class_id,
+    return await finish_learning(
+        db,
+        CombineResultOut(
+            new_gene_id=new_gene.id,
+            new_gene_slug=new_gene.slug,
+            referenced_capabilities=list(body.capability_names),
+            manifest_preview=manifest,
+            entity_id=body.entity_id,
+            base_class_id=body.base_class_id,
+        ),
     )

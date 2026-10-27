@@ -60,6 +60,7 @@ from app.models.knowledge import (  # noqa: E402, F401
     KnowledgeDimension,
     KnowledgeEntry,
 )
+from app.models.learning_operation import LearningOperation  # noqa: E402, F401
 from app.models.meeting import Meeting, MeetingParticipant, MeetingStatus  # noqa: E402, F401
 from app.models.memory import Memory, MemoryKind  # noqa: E402, F401
 from app.models.namespace_contract import (  # noqa: E402, F401

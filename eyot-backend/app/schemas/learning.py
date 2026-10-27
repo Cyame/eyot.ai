@@ -18,9 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 _SLUG_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 
 # Recognised memory kinds in the system (v4.6: notepad 与 Memory 合一).
-_VALID_MEMORY_KINDS = frozenset(
-    {"experience", "lesson", "decision", "problem", "notepad"}
-)
+_VALID_MEMORY_KINDS = frozenset({"experience", "lesson", "decision", "problem", "notepad"})
 
 
 # ---------------------------------------------------------------------------
@@ -28,7 +26,19 @@ _VALID_MEMORY_KINDS = frozenset(
 # ---------------------------------------------------------------------------
 
 
-class DistillRequest(BaseModel):
+class LearningRequest(BaseModel):
+    request_key: str | None = Field(default=None, max_length=128)
+    expected_hash: str | None = None
+
+
+class LearningResult(BaseModel):
+    source_configuration_hash: str | None = None
+    application_status: str = "pending_restart"
+
+
+class DistillRequest(LearningRequest):
+    snapshot_only: bool = False
+
     """Payload for ``POST /api/v1/learning/entities/{eid}/distill``.
 
     Triggers a distillation job: collect memories matching
@@ -89,8 +99,7 @@ class DistillRequest(BaseModel):
         for i, kind in enumerate(v):
             if kind not in _VALID_MEMORY_KINDS:
                 raise ValueError(
-                    f"Invalid memory kind at index {i}: {kind!r}. "
-                    f"Must be one of {sorted(_VALID_MEMORY_KINDS)}"
+                    f"Invalid memory kind at index {i}: {kind!r}. Must be one of {sorted(_VALID_MEMORY_KINDS)}"
                 )
         return v
 
@@ -150,9 +159,7 @@ class MemorySummaryOut(BaseModel):
     def _cap_sample_lessons(cls, v: list[str]) -> list[str]:
         """Enforce the maximum of 5 sample lessons."""
         if len(v) > 5:
-            raise ValueError(
-                f"sample_lessons must contain at most 5 items; got {len(v)}"
-            )
+            raise ValueError(f"sample_lessons must contain at most 5 items; got {len(v)}")
         return v
 
 
@@ -217,7 +224,7 @@ class CapabilityCandidateOut(BaseModel):
     created_via: str = "distill"
 
 
-class DistillResultOut(BaseModel):
+class DistillResultOut(LearningResult):
     """Response for ``POST /api/v1/learning/entities/{eid}/distill``.
 
     v4.9.3: distill writes **capability_market** entries (not a BaseClass).
@@ -280,12 +287,10 @@ class DistillResultOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 # Recognised 5 memory kinds — same set as the existing DistillRequest.
-_VALID_MEMORY_KINDS_LIFE = frozenset(
-    {"experience", "lesson", "decision", "problem", "notepad"}
-)
+_VALID_MEMORY_KINDS_LIFE = frozenset({"experience", "lesson", "decision", "problem", "notepad"})
 
 
-class ReapRequest(BaseModel):
+class ReapRequest(LearningRequest):
     """Payload for ``POST /api/v1/learning/instances/{iid}/reap``.
 
     Per PRD §13.6.3: distil reusable capabilities from an instance's
@@ -322,13 +327,12 @@ class ReapRequest(BaseModel):
         for i, kind in enumerate(v):
             if kind not in _VALID_MEMORY_KINDS_LIFE:
                 raise ValueError(
-                    f"Invalid memory kind at index {i}: {kind!r}. "
-                    f"Must be one of {sorted(_VALID_MEMORY_KINDS_LIFE)}"
+                    f"Invalid memory kind at index {i}: {kind!r}. Must be one of {sorted(_VALID_MEMORY_KINDS_LIFE)}"
                 )
         return v
 
 
-class ReapResultOut(BaseModel):
+class ReapResultOut(LearningResult):
     """Response for ``POST /api/v1/learning/instances/{iid}/reap``.
 
     Per PRD §13.6.10.3: reap only writes to the *instance-private* cap
@@ -347,7 +351,7 @@ class ReapResultOut(BaseModel):
     entity_changed: bool = False
 
 
-class PromoteRequest(BaseModel):
+class PromoteRequest(LearningRequest):
     """Payload for ``POST /api/v1/learning/entities/{eid}/promote``.
 
     mode=update (回魂): mutate source Entity + bump migration_hash.
@@ -381,7 +385,7 @@ class PromoteRequest(BaseModel):
     )
 
 
-class PromoteResultOut(BaseModel):
+class PromoteResultOut(LearningResult):
     """Response for promote (回魂 / 派生)."""
 
     status: str = "ok"
@@ -403,7 +407,7 @@ class PromoteResultOut(BaseModel):
     )
 
 
-class TransmuteRequest(BaseModel):
+class TransmuteRequest(LearningRequest):
     """Payload for ``POST /api/v1/learning/entities/{eid}/distill?action=transmute``.
 
     Per PRD §13.6.5: snapshot an Entity into a new BaseClass (L3
@@ -438,7 +442,7 @@ class TransmuteRequest(BaseModel):
     )
 
 
-class TransmuteResultOut(BaseModel):
+class TransmuteResultOut(LearningResult):
     """Response for transmute — 201 with the new BaseClass identity."""
 
     new_base_class_id: str
@@ -458,7 +462,7 @@ class TransmuteResultOut(BaseModel):
     )
 
 
-class CombineRequest(BaseModel):
+class CombineRequest(LearningRequest):
     """Payload for ``POST /api/v1/learning/capabilities/combine`` (PRD-v2 unified gene)."""
 
     capability_names: list[str] = Field(
@@ -496,7 +500,7 @@ class CombineRequest(BaseModel):
     )
 
 
-class CombineResultOut(BaseModel):
+class CombineResultOut(LearningResult):
     """Response for combine — 201 with the new AiGene identity."""
 
     new_gene_id: str

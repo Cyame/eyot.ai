@@ -264,6 +264,7 @@ class AggregatingDistiller:
                     name=e.key,
                     type="skill",
                     description=_truncate_content(e.content or e.key),
+                    config_template={"body": e.content or e.key},
                     required_knowledge=[prefix] if prefix else [],
                 )
             )
