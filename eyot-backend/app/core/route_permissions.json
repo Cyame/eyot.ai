@@ -890,5 +890,25 @@
   "config_upgrades.apply": {
     "audience": "tenant",
     "permission": "can_manage_ai_genes"
+  },
+  "collaboration.list_runs": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "collaboration.get_run": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "collaboration.rerun": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "collaboration.review_run": {
+    "audience": "tenant",
+    "permission": null
+  },
+  "meetings_actions.review_meeting": {
+    "audience": "tenant",
+    "permission": null
   }
 }

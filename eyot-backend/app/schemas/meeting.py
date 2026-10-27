@@ -6,6 +6,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.collaboration import CollaborationRunOut
+
 
 class MeetingParticipantIn(BaseModel):
     membership_id: str
@@ -27,6 +29,7 @@ class MeetingParticipantOut(BaseModel):
     meeting_id: str
     membership_id: str
     role_in_meeting: str | None = None
+    run: CollaborationRunOut | None = None
 
 
 class MeetingOut(BaseModel):
@@ -37,6 +40,8 @@ class MeetingOut(BaseModel):
     title: str
     agenda: str | None = None
     status: str
+    execution_status: str = "not_started"
+    review_status: str = "unreviewed"
     scheduled_at: datetime
     ended_at: datetime | None = None
     created_by_user_id: str

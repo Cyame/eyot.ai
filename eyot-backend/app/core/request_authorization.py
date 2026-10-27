@@ -32,6 +32,8 @@ def endpoint_key(endpoint) -> str:
 
 
 REFERENCE_KINDS = {
+    "run_id": "collaboration_run",
+    "target_entity_id": "entity",
     "upgrade_id": "config_upgrade",
     "organization_id": "organization",
     "org_id": "organization",

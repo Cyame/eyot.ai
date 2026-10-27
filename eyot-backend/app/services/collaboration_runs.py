@@ -182,11 +182,12 @@ async def refresh_run(db, run):
 async def advance_runs(db, *, limit=100):
     rows = list(await db.scalars(select(CollaborationRun).where(
         CollaborationRun.status.in_(ACTIVE_RUN_STATUSES), CollaborationRun.deleted_at.is_(None),
-    ).order_by(CollaborationRun.created_at, CollaborationRun.id).limit(limit)
+    ).order_by(CollaborationRun.updated_at, CollaborationRun.id).limit(limit)
         .with_for_update(skip_locked=True)))
     for run in rows:
         await refresh_run(db, run)
         await dispatch_run(db, run)
+        run.updated_at = utcnow()
     await db.flush()
 
 

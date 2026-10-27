@@ -28,6 +28,7 @@ from app.core.events import emit
 from app.core.meeting_wake import wake_meeting_participants
 from app.core.openapi import add_error_responses
 from app.models.meeting import MeetingStatus
+from app.schemas.collaboration import ReviewRequest
 from app.schemas.meeting import MeetingOut
 
 router = APIRouter(prefix="/meetings", tags=["Meetings"])
@@ -42,7 +43,7 @@ async def start_meeting(
     x_organization_id: XOrgIdHeader = None,
 ) -> MeetingOut:
     """Start a scheduled meeting and wake its participants (M6 matrix)."""
-    meeting = await get_meeting_or_404(db, meeting_id)
+    meeting = await get_meeting_or_404(db, meeting_id, lock=True)
     await require_meeting_manage(
         db,
         current_user.user_id,
@@ -57,7 +58,7 @@ async def start_meeting(
     meeting.status = MeetingStatus.active.value
 
     participants = await participants_for(db, meeting.id)
-    await wake_meeting_participants(db, meeting, participants)
+    await wake_meeting_participants(db, meeting, participants, actor_user_id=current_user.user_id)
 
     await emit(
         MEETING_STARTED,
@@ -75,7 +76,7 @@ async def start_meeting(
     )
     await db.commit()
     await db.refresh(meeting)
-    return meeting_out(meeting, participants)
+    return await meeting_out(db, meeting, participants)
 
 
 @router.post("/{meeting_id}/end", response_model=MeetingOut)
@@ -86,7 +87,7 @@ async def end_meeting(
     x_organization_id: XOrgIdHeader = None,
 ) -> MeetingOut:
     """End an active meeting."""
-    meeting = await get_meeting_or_404(db, meeting_id)
+    meeting = await get_meeting_or_404(db, meeting_id, lock=True)
     await require_meeting_manage(
         db,
         current_user.user_id,
@@ -111,7 +112,7 @@ async def end_meeting(
     await db.commit()
     await db.refresh(meeting)
     participants = await participants_for(db, meeting.id)
-    return meeting_out(meeting, participants)
+    return await meeting_out(db, meeting, participants)
 
 
 @router.post("/{meeting_id}/cancel", response_model=MeetingOut)
@@ -122,7 +123,7 @@ async def cancel_meeting(
     x_organization_id: XOrgIdHeader = None,
 ) -> MeetingOut:
     """Cancel a scheduled or active meeting."""
-    meeting = await get_meeting_or_404(db, meeting_id)
+    meeting = await get_meeting_or_404(db, meeting_id, lock=True)
     await require_meeting_manage(
         db,
         current_user.user_id,
@@ -140,6 +141,9 @@ async def cancel_meeting(
         MeetingStatus.cancelled.value,
     )
     meeting.status = MeetingStatus.cancelled.value
+    from app.services.collaboration_runs import cancel_due
+
+    await cancel_due(db, meeting_id=meeting.id)
     await emit(
         MEETING_CANCELLED,
         actor_type="user",
@@ -151,4 +155,23 @@ async def cancel_meeting(
     await db.commit()
     await db.refresh(meeting)
     participants = await participants_for(db, meeting.id)
-    return meeting_out(meeting, participants)
+    return await meeting_out(db, meeting, participants)
+
+
+@router.post("/{meeting_id}/review", response_model=MeetingOut)
+async def review_meeting(meeting_id: str, body: ReviewRequest, db: DB, current_user: CurrentUserDep,
+                         x_organization_id: XOrgIdHeader = None):
+    from app.services.execution_store import conflict
+
+    meeting = await get_meeting_or_404(db, meeting_id, lock=True)
+    await require_meeting_manage(db, current_user.user_id, meeting.workspace_id,
+                                 x_organization_id=x_organization_id)
+    participants = await participants_for(db, meeting.id)
+    snapshot = await meeting_out(db, meeting, participants)
+    if meeting.status != "ended" or (body.status == "accepted" and snapshot.execution_status != "completed"):
+        raise conflict("review_not_ready", "Accept only an ended meeting with successful participant results")
+    meeting.review_status = body.status
+    await emit("meeting.reviewed", actor_type="user", actor_id=current_user.user_id,
+               resource_type="meeting", resource_id=meeting.id, payload={"status": body.status}, session=db)
+    await db.commit()
+    return await meeting_out(db, meeting, participants)

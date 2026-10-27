@@ -24,7 +24,8 @@ class RuntimeToolRequest(BaseModel):
     execution_id: UUID
     owner_epoch: int = Field(ge=1)
     operation_id: UUID
-    name: Literal["hub_read", "hub_write", "topology_status", "report_event", "memory_read", "memory_append"]
+    name: Literal["hub_read", "hub_write", "topology_status", "report_event", "memory_read", "memory_append",
+                  "collab_send"]
     arguments: dict = Field(default_factory=dict)
 
 
@@ -66,6 +67,14 @@ async def runtime_tool(body: RuntimeToolRequest, db: DB, identity: InternalIdent
     from app.models.execution import InstanceExecution
     from app.schemas.internal import HubReadRequest, HubWriteRequest
     from app.services.runtime_reports import append_experience, save_report
+
+    if body.name == "collab_send":
+        from app.services.peer_messages import send_peer
+
+        result = await send_peer(db, identity.instance_id, body.owner_epoch, str(body.execution_id),
+                                 str(body.operation_id), body.arguments)
+        await db.commit()
+        return result
 
     if body.name == 'hub_write':
         from app.services.fornix_journal import refresh

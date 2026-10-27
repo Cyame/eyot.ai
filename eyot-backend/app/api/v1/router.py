@@ -9,6 +9,7 @@ from app.api.v1.base_classes import router as base_classes_router
 from app.api.v1.capability_market import router as capability_market_router
 from app.api.v1.central_hubs import router as central_hubs_router
 from app.api.v1.clone import router as clone_router
+from app.api.v1.collaboration import router as collaboration_router
 from app.api.v1.composer import router as composer_router
 from app.api.v1.config_upgrades import router as config_upgrades_router
 from app.api.v1.deploy import router as deploy_router
@@ -47,6 +48,7 @@ api_router.include_router(base_classes_router)
 api_router.include_router(central_hubs_router)
 api_router.include_router(capability_market_router)
 api_router.include_router(clone_router)
+api_router.include_router(collaboration_router)
 api_router.include_router(composer_router)
 api_router.include_router(deploy_router)
 api_router.include_router(entities_router)

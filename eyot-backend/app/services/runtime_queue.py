@@ -108,10 +108,20 @@ async def claim_inputs(db: AsyncSession, instance_id: str, owner_epoch: int, *, 
         Membership.deleted_at.is_(None),
     ))
     for row in rows:
-        if row.from_membership_id and (target is None or not await find_active_passage_between(
-            db, instance.workspace_id, row.from_membership_id, target.id,
-        )):
-            await _fail_input(db, row, "runtime.passage_revoked")
+        if row.from_membership_id:
+            source = await db.get(Membership, row.from_membership_id, populate_existing=True)
+            if (not source or source.deleted_at or source.workspace_id != instance.workspace_id or
+                    target is None or not await find_active_passage_between(
+                        db, instance.workspace_id, row.from_membership_id, target.id)):
+                await _fail_input(db, row, "runtime.passage_revoked")
+                continue
+            from app.models.collaboration import CollaborationRun
+            from app.services.collaboration_runs import _source_valid
+
+            business = await db.scalar(select(CollaborationRun).where(CollaborationRun.input_id == row.id,
+                                                                     CollaborationRun.deleted_at.is_(None)))
+            if business and not await _source_valid(db, business, source):
+                await _fail_input(db, row, "runtime.source_revoked")
     rows = [r for r in rows if r.status in {"pending", "delivered", "accepted"}]
     eligible = [r for r in rows if r.available_at <= now and (
         r.status == "pending" or not r.lease_until or r.lease_until <= now)]

@@ -33,6 +33,7 @@ def resource_models():
     from app.models.base_class import BaseClass
     from app.models.capability_market import CapabilityMarketEntry
     from app.models.central_hub import BrainstemSchedule, CentralHub, FornixFile, FrontalLobeKanban, Vault, VaultEntry
+    from app.models.collaboration import CollaborationRun
     from app.models.config_upgrade import ConfigUpgrade
     from app.models.deploy_record import DeployRecord
     from app.models.entity import Entity
@@ -47,6 +48,7 @@ def resource_models():
     from app.models.workspace import Membership, Passage, Workspace
 
     return {
+        "collaboration_run": CollaborationRun,
         "config_upgrade": ConfigUpgrade,
         "organization": Organization,
         "namespace": Namespace,

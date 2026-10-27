@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.brainstem_runner import brainstem_tick, coalesce_due, compute_next_run_at
+from app.core.config import settings
 from app.models.central_hub import BrainstemSchedule, CentralHub
 from app.models.collaboration import CollaborationRun
 from app.models.inject_queue import InstanceInjectQueue
@@ -182,3 +183,88 @@ async def test_bad_legacy_definition_is_disabled_with_reason(session, instance_f
     await session.flush()
     await brainstem_tick(session)
     assert not schedule.enabled and schedule.last_error_code == "collaboration.definition_invalid"
+
+
+@pytest.mark.asyncio
+async def test_result_api_rerun_is_explicit_idempotent_and_scoped(client, session, instance_factory):
+    from app.core.security import create_access_token
+
+    instance, source, _, task = await setup_run(session, instance_factory)
+    hub = CentralHub(workspace_id=instance.workspace_id)
+    session.add(hub)
+    await session.flush()
+    schedule = BrainstemSchedule(central_hub_id=hub.id, name="test", cron_expr="* * * * *")
+    session.add(schedule)
+    await session.flush()
+    task.schedule_id, task.status = schedule.id, "failed"
+    await session.commit()
+    headers = {"Authorization": "Bearer " + create_access_token(source.user_id, True, settings.JWT_SECRET)}
+    path = f"/api/v1/collaboration-runs/{task.id}"
+    assert client.post(path + "/review", headers=headers, json={"status": "accepted"}).status_code == 409
+    key = str(uuid4())
+    first = client.post(path + "/retry", headers=headers, json={"idempotency_key": key})
+    assert first.status_code == 201, first.text
+    second = client.post(path + "/retry", headers=headers, json={"idempotency_key": key})
+    assert second.status_code == 201 and second.json()["id"] == first.json()["id"]
+    assert first.json()["retry_of_id"] == task.id
+    again = client.post(path + "/retry", headers=headers, json={"idempotency_key": str(uuid4())})
+    assert again.status_code == 409
+    outsider = User(username=uuid4().hex, email=f"{uuid4().hex}@test.invalid", password_hash="synthetic")
+    session.add(outsider)
+    await session.commit()
+    denied = client.get(path, headers={"Authorization": "Bearer " + create_access_token(
+        outsider.id, False, settings.JWT_SECRET)})
+    assert denied.status_code == 403
+    assert denied.json()["error_code"]
+
+
+@pytest.mark.asyncio
+async def test_task_body_schema_and_foreign_workspace_target_are_rejected(client, session, instance_factory):
+    from app.core.security import create_access_token
+
+    instance, source, _, _ = await setup_run(session, instance_factory)
+    headers = {"Authorization": "Bearer " + create_access_token(source.user_id, True, settings.JWT_SECRET)}
+    await session.commit()
+    path = f"/api/v1/central-hubs/{instance.workspace_id}/brainstem/schedules"
+    body = {"name": "task", "cron_expr": "* * * * *", "target_entity_id": instance.entity_id,
+            "action_payload": {"text": "real work"}}
+    for bad in ({**body, "cron_expr": "nonsense"}, {**body, "timezone": "no/such-zone"},
+                {**body, "action_payload": {}},
+                {**body, "action_payload": {"text": "work", "delivery_mode": "broadcast"}}):
+        response = client.post(path, headers=headers, json=bad)
+        assert response.status_code == 422, response.text
+    missing = client.post(path, headers=headers, json={**body, "target_entity_id": str(uuid4())})
+    assert missing.status_code == 404
+    valid = client.post(path, headers=headers, json=body)
+    assert valid.status_code == 201, valid.text
+    assert valid.json()["timezone"] == "Asia/Shanghai"
+    invalid_patch = client.patch(path + "/" + valid.json()["id"], headers=headers, json={"enabled": None})
+    assert invalid_patch.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_meeting_end_and_acceptance_do_not_invent_execution_success(client, session, instance_factory):
+    from app.core.security import create_access_token
+
+    instance, source, edge, seed = await setup_run(session, instance_factory)
+    seed.status = "cancelled"
+    edge.soft_delete()
+    target = await session.scalar(select(Membership).where(Membership.instance_id == instance.id))
+    await session.commit()
+    headers = {"Authorization": "Bearer " + create_access_token(source.user_id, True, settings.JWT_SECRET)}
+    created = client.post("/api/v1/meetings", headers=headers, json={
+        "workspace_id": instance.workspace_id, "title": "observed results", "scheduled_at": utcnow().isoformat(),
+        "participant_membership_ids": [source.id, target.id]})
+    assert created.status_code == 201, created.text
+    path = "/api/v1/meetings/" + created.json()["id"]
+    started = client.post(path + "/start", headers=headers).json()
+    assert started["execution_status"] == "failed"
+    assert started["review_status"] == "unreviewed"
+    ended = client.post(path + "/end", headers=headers).json()
+    assert ended["status"] == "ended" and ended["execution_status"] == "failed"
+    assert client.post(path + "/review", headers=headers, json={"status": "accepted"}).status_code == 409
+    rejected = client.post(path + "/review", headers=headers, json={"status": "rejected"})
+    assert rejected.status_code == 200 and rejected.json()["review_status"] == "rejected"
+    history = client.get(f"/api/v1/collaboration-runs?workspace_id={instance.workspace_id}"
+                         f"&meeting_id={created.json()['id']}", headers=headers)
+    assert history.status_code == 200 and history.json()["total"] == 1

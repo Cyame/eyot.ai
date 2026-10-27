@@ -223,8 +223,17 @@ class TestMeetingLifecycle:
 
 class TestM6WakeMatrix:
     async def _instance_seat(self, session, wid: str, instance, pos: int = 1) -> str:
+        from app.models.user import User
+        from app.models.workspace import Passage
+
         membership = Membership(workspace_id=wid, instance_id=instance.id, posx=pos, posy=pos)
         session.add(membership)
+        await session.flush()
+        actor = await session.scalar(select(User).where(User.username == "v48meet"))
+        source = await session.scalar(select(Membership).where(
+            Membership.workspace_id == wid, Membership.user_id == actor.id))
+        a, b = sorted([source.id, membership.id])
+        session.add(Passage(workspace_id=wid, from_membership_id=a, to_membership_id=b))
         await session.commit()
         return membership.id
 
@@ -311,7 +320,7 @@ class TestM6WakeMatrix:
         assert rows[0].delivery_mode == "wake"
 
     @pytest.mark.asyncio
-    async def test_pending_instance_resumes_then_wake(
+    async def test_pending_instance_queues_without_faking_running(
         self, client: TestClient, auth_token: str, session, instance_factory
     ) -> None:
         from app.models.instance import InstanceStatus
@@ -349,7 +358,8 @@ class TestM6WakeMatrix:
             )
         ).scalar_one_or_none()
         assert state is not None
-        assert state.loop_status == LoopStatus.running.value
+        assert state.loop_status == LoopStatus.idle.value
+        assert resp.json()["participants"][0]["run"]["status"] == "dispatched"
 
     @pytest.mark.asyncio
     async def test_membership_without_instance_emits_no_instance(
@@ -382,7 +392,6 @@ class TestM6WakeMatrix:
         auth_token: str,
         session,
         instance_factory,
-        monkeypatch,
     ) -> None:
         from app.models.instance import InstanceStatus
 
@@ -399,10 +408,12 @@ class TestM6WakeMatrix:
             client, auth_token, wid, participant_membership_ids=[bad_mid, good_mid]
         )
 
-        async def _boom(instance_id: str) -> None:
-            raise RuntimeError("runtime start refused")
+        from app.models.workspace import Passage
 
-        monkeypatch.setattr("app.core.meeting_wake.start_runtime_for", _boom)
+        edge = await session.scalar(select(Passage).where(
+            (Passage.from_membership_id == bad_mid) | (Passage.to_membership_id == bad_mid)))
+        edge.soft_delete()
+        await session.commit()
 
         resp = client.post(
             f"/api/v1/meetings/{meeting['id']}/start", headers=_h(auth_token)
@@ -415,8 +426,9 @@ class TestM6WakeMatrix:
             )
         ).scalars().all()
         assert len(failed) == 1
-        assert failed[0].payload["instance_id"] == bad.id
-        assert "runtime start refused" in failed[0].payload["error"]
+        assert failed[0].payload["membership_id"] == bad_mid
+        assert failed[0].payload["error_code"] == "collaboration.passage_missing"
+        assert resp.json()["execution_status"] == "partial_failure"
 
         rows = (
             await session.execute(

@@ -88,7 +88,7 @@ async def require_meeting_manage(
     )
 
 
-async def get_meeting_or_404(db: DB, meeting_id: str) -> Meeting:
+async def get_meeting_or_404(db: DB, meeting_id: str, *, lock: bool = False) -> Meeting:
     result = await db.execute(
         select(Meeting).where(
             Meeting.id == meeting_id,
@@ -96,6 +96,9 @@ async def get_meeting_or_404(db: DB, meeting_id: str) -> Meeting:
         )
     )
     meeting = result.scalar_one_or_none()
+    if meeting is not None and lock:
+        meeting = await db.scalar(select(Meeting).where(Meeting.id == meeting_id).with_for_update()
+                                  .execution_options(populate_existing=True))
     if meeting is None:
         raise NotFoundError(
             "meeting.not_found",
@@ -117,22 +120,45 @@ async def participants_for(db: DB, meeting_id: str) -> list[MeetingParticipant]:
     return list(result.scalars().all())
 
 
-def meeting_out(
-    meeting: Meeting, participants: list[MeetingParticipant]
+async def meeting_out(
+    db: DB, meeting: Meeting, participants: list[MeetingParticipant]
 ) -> MeetingOut:
+    from app.models.collaboration import CollaborationRun
+    from app.schemas.collaboration import CollaborationRunOut
+
+    latest = {}
+    for run in await db.scalars(select(CollaborationRun).join(
+        MeetingParticipant, MeetingParticipant.id == CollaborationRun.meeting_participant_id,
+    ).where(MeetingParticipant.meeting_id == meeting.id, CollaborationRun.deleted_at.is_(None))
+            .order_by(CollaborationRun.created_at.desc(), CollaborationRun.id.desc())):
+        latest.setdefault(run.meeting_participant_id, run)
+    states = [run.status for run in latest.values()]
+    if not states:
+        execution_status = "not_started" if meeting.status == "scheduled" else "not_required"
+    elif all(s == "completed" for s in states):
+        execution_status = "completed"
+    elif any(s in {"failed", "blocked", "cancelled"} for s in states):
+        execution_status = "partial_failure" if any(s in {"completed", "due", "dispatched", "applied"}
+                                                    for s in states) else "failed"
+    else:
+        execution_status = "in_progress"
     return MeetingOut(
         id=meeting.id,
         workspace_id=meeting.workspace_id,
         title=meeting.title,
         agenda=meeting.agenda,
         status=meeting.status,
+        execution_status=execution_status,
+        review_status=meeting.review_status,
         scheduled_at=meeting.scheduled_at,
         ended_at=meeting.ended_at,
         created_by_user_id=meeting.created_by_user_id,
         created_at=meeting.created_at,
         updated_at=meeting.updated_at,
         participants=[
-            MeetingParticipantOut.model_validate(p) for p in participants
+            MeetingParticipantOut.model_validate(p).model_copy(update={
+                "run": CollaborationRunOut.model_validate(latest[p.id]) if p.id in latest else None,
+            }) for p in participants
         ],
     )
 
@@ -227,7 +253,7 @@ async def create_meeting(
     await db.refresh(meeting)
     for p in participants:
         await db.refresh(p)
-    return meeting_out(meeting, participants)
+    return await meeting_out(db, meeting, participants)
 
 
 @router.get("", response_model=OffsetPage[MeetingOut])
@@ -256,7 +282,7 @@ async def list_meetings(
     stmt = stmt.order_by(Meeting.created_at.desc())
     page = await paginate_offset(db, stmt, offset, limit)
     return OffsetPage(
-        items=[meeting_out(m, []) for m in page.items],
+        items=[await meeting_out(db, m, await participants_for(db, m.id)) for m in page.items],
         offset=page.offset,
         limit=page.limit,
         total=page.total,
@@ -278,4 +304,4 @@ async def get_meeting(
         x_organization_id=x_organization_id,
     )
     participants = await participants_for(db, meeting.id)
-    return meeting_out(meeting, participants)
+    return await meeting_out(db, meeting, participants)

@@ -45,6 +45,16 @@ class ReviewRequest(BaseModel):
     status: Literal["accepted", "rejected"]
 
 
+class PeerMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_entity: str = Field(min_length=1, max_length=255)
+    text: str = Field(min_length=1, max_length=16000)
+    delivery_mode: Literal["notify", "soft_inject", "wake"] = "notify"
+    tldr: str | None = Field(default=None, max_length=200)
+    content_refs: list[ContentRef] = Field(default_factory=list, max_length=20)
+
+
 class RetryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
