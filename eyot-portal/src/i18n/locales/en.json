@@ -1696,5 +1696,62 @@
   "errors.gene.conversion_blocked": "Resolve incomplete or ambiguous configuration before conversion",
   "errors.knowledge.encryption_unavailable": "Configure credential encryption first",
   "errors.knowledge.credential_unavailable": "Credential unavailable; bind it again",
-  "errors.knowledge.body_required": "Provide new content when replacing a credential"
+  "errors.knowledge.body_required": "Provide new content when replacing a credential",
+  "configuration": {
+    "title": "Versions and configuration",
+    "restartHint": "Saving keeps running instances unchanged. Applied requires an explicit restart and a successful load receipt.",
+    "targetVersion": "Target version for {{name}}",
+    "preview": "Preview upgrade",
+    "impact": "Affects {{consumers}} instances in {{workspaces}} workspaces",
+    "drainHint": "Wait for current work, then stop, migrate and start. Paused work or a timeout blocks the upgrade without interrupting tasks.",
+    "saveTarget": "Save target",
+    "apply": "Apply and restart",
+    "unconfirmed": "Unconfirmed",
+    "hashes": "Actual {{current}} / Target {{target}}",
+    "missing": "Missing knowledge: {{keys}}",
+    "knowledge": "Knowledge selection",
+    "knowledgeMode": {
+      "inherit": "Inherit from ancestor",
+      "clear": "Carry none",
+      "select": "Explicit set"
+    },
+    "knowledgeKeys": "One knowledge key per line",
+    "saveKnowledge": "Save knowledge (apply on restart)",
+    "contentKind": "Content classification",
+    "content": "Ordinary content",
+    "credential": "Credential",
+    "classifyHint": "Classify legacy knowledge before cloning.",
+    "credentialHint": "Credentials are encrypted and never displayed. Leave blank to keep an existing credential. Clones require rebinding.",
+    "credentialBound": "Credential bound",
+    "credentialUnbound": "Credential requires binding",
+    "status": {
+      "pending": "Pending",
+      "running": "Applying",
+      "applied": "Applied",
+      "blocked": "Blocked",
+      "failed": "Failed"
+    },
+    "phase": {
+      "draining": "Draining tasks",
+      "stopping": "Confirming stop",
+      "migrating": "Migrating and verifying",
+      "starting": "Starting",
+      "confirming": "Awaiting load receipt",
+      "complete": "Complete"
+    },
+    "learningReview": "Preview: {{count}} capability changes\nAssets: {{names}}\nKnowledge: {{knowledge}}\n\nSave? Running instances apply changes after an explicit restart.",
+    "learningCancelled": "Cancelled. No learning result was saved.",
+    "noNamedAssets": "None",
+    "restartPending": "Restart requested. Waiting for task drain and the load receipt.",
+    "publishTitle": "Publish immutable gene version",
+    "publishHint": "Publishing retains old versions and existing bindings. Include executable assets and migration rules.",
+    "publishGene": "Select gene",
+    "versionLabel": "Version (blank to increment)",
+    "manifestLabel": "Capability manifest (JSON)",
+    "migrationsLabel": "Migration rules (JSON array)",
+    "migrationHint": "Declare no data changes explicitly, e.g. [{\"from_version\":\"v0.1.0\",\"no_data_change\":true}]. File migrations require directories, scope, path, script and verify.",
+    "publish": "Publish version",
+    "published": "Published {{version}}. Ready to preview an upgrade.",
+    "systemReadonly": "System genes are read only. Clone first."
+  }
 }

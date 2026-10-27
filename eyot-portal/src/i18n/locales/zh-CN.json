@@ -1697,5 +1697,62 @@
   "errors.gene.conversion_blocked": "存量配置存在缺失或歧义，请先修复",
   "errors.knowledge.encryption_unavailable": "请先配置凭据加密密钥",
   "errors.knowledge.credential_unavailable": "凭据无法解密，请重新绑定",
-  "errors.knowledge.body_required": "替换凭据时必须提供新的内容"
+  "errors.knowledge.body_required": "替换凭据时必须提供新的内容",
+  "configuration": {
+    "title": "版本与配置应用",
+    "restartHint": "配置保存后不会改变运行中的后裔。显式应用并收到加载回执后才显示生效。",
+    "targetVersion": "{{name}} 的目标版本",
+    "preview": "预览升级影响",
+    "impact": "涉及 {{consumers}} 个后裔、{{workspaces}} 个生境",
+    "drainHint": "先等待现有任务结束，再停止、迁移和启动。暂停或超时会阻塞，不自动中断任务。",
+    "saveTarget": "保存目标",
+    "apply": "显式应用并重启",
+    "unconfirmed": "未确认",
+    "hashes": "实际 {{current}} / 目标 {{target}}",
+    "missing": "缺少知识：{{keys}}",
+    "knowledge": "携带知识",
+    "knowledgeMode": {
+      "inherit": "继承始祖",
+      "clear": "不携带",
+      "select": "指定集合"
+    },
+    "knowledgeKeys": "知识 key，每行一个",
+    "saveKnowledge": "保存知识选择（重启后应用）",
+    "contentKind": "内容分类",
+    "content": "普通内容",
+    "credential": "凭据",
+    "classifyHint": "请确认内容分类；旧知识分类后才能克隆。",
+    "credentialHint": "凭据加密保存，不回显。编辑时留空保留原凭据；克隆后需重新绑定。",
+    "credentialBound": "凭据已绑定",
+    "credentialUnbound": "凭据待绑定",
+    "status": {
+      "pending": "待应用",
+      "running": "应用中",
+      "applied": "已生效",
+      "blocked": "已阻塞",
+      "failed": "失败"
+    },
+    "phase": {
+      "draining": "等待任务结束",
+      "stopping": "确认停止",
+      "migrating": "迁移和验证",
+      "starting": "启动中",
+      "confirming": "等待真实生效回执",
+      "complete": "完成"
+    },
+    "learningReview": "预览：{{count}} 项能力变化\n资产：{{names}}\n知识：{{knowledge}}\n\n确认保存？运行中的后裔需显式重启后才应用。",
+    "learningCancelled": "已取消，未写入学习结果。",
+    "noNamedAssets": "无",
+    "restartPending": "重启请求已保存，正在等待任务结束与加载回执。",
+    "publishTitle": "发布不可变基因版本",
+    "publishHint": "发布保留旧版本，不改变现有绑定。请填写完整可执行资产及迁移规则。",
+    "publishGene": "选择基因",
+    "versionLabel": "版本号（留空自动递增）",
+    "manifestLabel": "能力 manifest（JSON）",
+    "migrationsLabel": "迁移规则（JSON 数组）",
+    "migrationHint": "无数据变化也需明确声明，例如 [{\"from_version\":\"v0.1.0\",\"no_data_change\":true}]。文件迁移需声明 directories、scope、path、script、verify。",
+    "publish": "发布版本",
+    "published": "已发布 {{version}}，可预览升级。",
+    "systemReadonly": "系统基因为只读，请先克隆。"
+  }
 }

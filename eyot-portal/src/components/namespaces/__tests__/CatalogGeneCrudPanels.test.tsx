@@ -495,11 +495,29 @@ describe('DeepSeaGenesPanel capability multi-select', () => {
       const body = lastCallBody('POST');
       const capabilities = body.capabilities as Record<string, unknown>[];
       expect(capabilities).toEqual([
-        { name: 'Web search', type: 'tool', description: 'Search the web' },
-        { name: 'Code exec', type: 'tool', description: 'Run code' },
+        {
+          name: 'Web search',
+          type: 'tool',
+          description: 'Search the web',
+          config_template: { engine: 'bing' },
+          required_knowledge: null,
+        },
+        {
+          name: 'Code exec',
+          type: 'tool',
+          description: 'Run code',
+          config_template: { engine: 'bing' },
+          required_knowledge: null,
+        },
       ]);
       for (const cap of capabilities) {
-        expect(Object.keys(cap).sort()).toEqual(['description', 'name', 'type']);
+        expect(Object.keys(cap).sort()).toEqual([
+          'config_template',
+          'description',
+          'name',
+          'required_knowledge',
+          'type',
+        ]);
       }
     });
   });
@@ -566,7 +584,13 @@ describe('DeepSeaGenesPanel capability multi-select', () => {
       const body = lastCallBody('POST');
       expect(body.capabilities).toEqual([
         { name: 'Web search', type: 'tool', description: 'From JSON' },
-        { name: 'Code exec', type: 'tool', description: 'Run code' },
+        {
+          name: 'Code exec',
+          type: 'tool',
+          description: 'Run code',
+          config_template: { engine: 'bing' },
+          required_knowledge: null,
+        },
       ]);
       expect(body.manifest).toEqual({ skills: ['debug'] });
     });

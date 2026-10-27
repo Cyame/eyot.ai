@@ -320,8 +320,15 @@ export default function EntityDetailModal({ onClose }: EntityDetailModalProps) {
       );
       if (!ok) return;
       try {
-        await restartInstance(inst.id, { force: true });
-        setToast({ kind: 'success', message: t('entityModal.instancesTab.restartSuccess') });
+        const outcome = await restartInstance(inst.id, { force: true });
+        setToast({
+          kind: 'success',
+          message: t(
+            outcome.upgrade_id
+              ? 'configuration.restartPending'
+              : 'entityModal.instancesTab.restartSuccess',
+          ),
+        });
         void loadInstances(inst.entity_id);
       } catch (error) {
         const message = resolveError(t, error, 'entityModal.errors.reap');

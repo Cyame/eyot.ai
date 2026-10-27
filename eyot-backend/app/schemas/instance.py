@@ -59,6 +59,7 @@ class InstanceOut(BaseModel):
     workspace_id: str
     workspace_path: str | None = None
     status: str
+    active_hash: str | None = None
     runtime_config: dict | None = None
     created_at: datetime
     updated_at: datetime

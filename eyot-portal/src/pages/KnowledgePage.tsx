@@ -88,6 +88,7 @@ export default function KnowledgePage() {
   const [formKey, setFormKey] = useState('');
   const [formTitle, setFormTitle] = useState('');
   const [formBody, setFormBody] = useState('');
+  const [contentKind, setContentKind] = useState<'content' | 'credential'>('content');
   const [formScope, setFormScope] = useState<KnowledgeEntryScope>('org');
   const [formOrgId, setFormOrgId] = useState('');
   const [formNsId, setFormNsId] = useState('');
@@ -150,6 +151,7 @@ export default function KnowledgePage() {
     setFormKey('');
     setFormTitle('');
     setFormBody('');
+    setContentKind('content');
     setFormScope('org');
     setFormOrgId(orgId);
     setFormNsId('');
@@ -164,6 +166,7 @@ export default function KnowledgePage() {
     setFormKey(entry.key);
     setFormTitle(entry.title);
     setFormBody(entry.body);
+    setContentKind(entry.content_kind === 'credential' ? 'credential' : 'content');
     setFormScope(entry.scope);
     setFormOrgId(entry.organization_id ?? '');
     setFormNsId(entry.namespace_id ?? '');
@@ -210,7 +213,10 @@ export default function KnowledgePage() {
         await updateKnowledgeEntry(editing.id, {
           key,
           title: formTitle.trim(),
-          body: formBody,
+          content_kind: contentKind,
+          ...(editing.content_kind === 'credential' && contentKind === 'credential' && !formBody
+            ? {}
+            : { body: formBody }),
           dimension_id: formDimensionId === '' ? null : formDimensionId,
         });
       } else {
@@ -218,6 +224,7 @@ export default function KnowledgePage() {
           key,
           title: formTitle.trim(),
           body: formBody,
+          content_kind: contentKind,
           dimension_id: formDimensionId === '' ? null : formDimensionId,
           scope: formScope,
           organization_id: formScope === 'system' ? null : formOrgId,
@@ -384,16 +391,46 @@ export default function KnowledgePage() {
           </div>
 
           <label className="mt-3 block text-sm">
+            {t('configuration.contentKind')}
+            <select
+              className="ml-2 rounded border border-line bg-surface p-1"
+              value={contentKind}
+              onChange={(event) => setContentKind(event.target.value as 'content' | 'credential')}
+            >
+              <option value="content">{t('configuration.content')}</option>
+              <option value="credential">{t('configuration.credential')}</option>
+            </select>
+          </label>
+          {editing?.content_kind === 'unclassified' && (
+            <p className="text-xs text-muted">{t('configuration.classifyHint')}</p>
+          )}
+          <label htmlFor="knowledge-body" className="mt-3 block text-sm">
             <span className="mb-1 block font-medium text-ink">
               {t('knowledge.form.body', { defaultValue: '内容' })}
             </span>
-            <textarea
-              value={formBody}
-              onChange={(event) => setFormBody(event.target.value)}
-              rows={5}
-              aria-label={t('knowledge.form.body', { defaultValue: '内容' })}
-              className="w-full resize-y rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
-            />
+            {contentKind === 'credential' ? (
+              <>
+                <input
+                  id="knowledge-body"
+                  type="password"
+                  autoComplete="new-password"
+                  value={formBody}
+                  onChange={(event) => setFormBody(event.target.value)}
+                  aria-label={t('configuration.credential')}
+                  className="w-full rounded border border-line p-2"
+                />
+                <p className="text-xs text-muted">{t('configuration.credentialHint')}</p>
+              </>
+            ) : (
+              <textarea
+                id="knowledge-body"
+                value={formBody}
+                onChange={(event) => setFormBody(event.target.value)}
+                rows={5}
+                aria-label={t('knowledge.form.body', { defaultValue: '内容' })}
+                className="w-full resize-y rounded-lg border border-line px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
+              />
+            )}
           </label>
 
           {editing === null ? (
@@ -778,7 +815,15 @@ function EntryTable({
                 </td>
                 <td className="max-w-[12rem] px-4 py-3">
                   <p className="truncate font-medium text-ink">{entry.title}</p>
-                  <p className="line-clamp-2 text-xs text-muted">{entry.body}</p>
+                  <p className="line-clamp-2 text-xs text-muted">
+                    {entry.content_kind === 'credential'
+                      ? t(
+                          entry.binding_status === 'bound'
+                            ? 'configuration.credentialBound'
+                            : 'configuration.credentialUnbound',
+                        )
+                      : entry.body}
+                  </p>
                   {isConvention ? (
                     <p className="mt-1 text-xs text-ink-muted">{t('knowledge.conventionHint')}</p>
                   ) : null}

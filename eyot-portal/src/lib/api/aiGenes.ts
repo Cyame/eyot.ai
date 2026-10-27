@@ -6,6 +6,8 @@ export type AiGeneScope = 'system' | 'org' | 'namespace';
 export type CapabilityInline = {
   readonly name: string;
   readonly type: string;
+  readonly config_template?: Record<string, unknown> | null;
+  readonly required_knowledge?: readonly string[] | null;
   readonly description: string | null;
 };
 

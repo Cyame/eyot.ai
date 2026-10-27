@@ -95,6 +95,7 @@ export function restartInstance(
   readonly old_hash: string | null;
   readonly new_hash: string | null;
   readonly status_after: string;
+  readonly upgrade_id?: string | null;
 }> {
   return api<{
     readonly restarted_at: string;
@@ -102,6 +103,7 @@ export function restartInstance(
     readonly old_hash: string | null;
     readonly new_hash: string | null;
     readonly status_after: string;
+    readonly upgrade_id?: string | null;
   }>(`/instances/${encodeURIComponent(instanceId)}/restart`, {
     method: 'POST',
     body: JSON.stringify({

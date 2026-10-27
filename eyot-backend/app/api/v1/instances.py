@@ -815,6 +815,7 @@ async def restart_instance(
         old_hash=outcome.old_hash,
         new_hash=outcome.new_hash,
         status_after=outcome.status_after,
+        upgrade_id=outcome.upgrade_id,
     )
 
 
@@ -866,6 +867,24 @@ async def batch_restart_instances(
         await require_workspace_permission(db, current_user.user_id, item.workspace_id, "can_operate_workspace")
         if await consumer_gate(db, item.id):
             raise reject("consumer_busy", "A batch member is reserved by an upgrade")
+    from app.core.config import settings
+    if settings.EYOT_GENE_VERSIONS_ENABLED:
+        from uuid import uuid4
+
+        from app.services.config_upgrades import apply, create, preview
+        upgrade_ids = []
+        # Reserve all consumers atomically; no pod action occurs before commit.
+        for inst in sorted(instances, key=lambda item: (item.entity_id, item.id)):
+            plan = await preview(db, inst.entity_id, {}, inst.id)
+            row = await create(db, plan, actor=current_user.user_id, key=str(uuid4()),
+                               expected_hash=plan["preview_hash"])
+            await apply(db, row)
+            upgrade_ids.append(row.id)
+        await db.commit()
+        return BatchRestartResultOut(restarted_count=len(instances),
+            restarted_at=datetime.now(timezone.utc).isoformat(),
+            instance_ids=[inst.id for inst in instances], skipped=[],
+            upgrade_ids=upgrade_ids, application_status="pending")
     # 3. Reject batch if any instance is running.
     running = [i.id for i in instances if i.status == InstanceStatus.running.value]
     if running:

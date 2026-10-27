@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
+from app.core.config import settings
 from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.openapi import add_error_responses
 from app.core.pagination import OffsetPage, paginate_offset
@@ -84,6 +85,7 @@ async def _entity_out(db: DB, entity: Entity) -> EntityOut:
         migration_hash=entity.migration_hash,
         capabilities=caps,
         ai_genes=genes,
+        versioned_configuration=settings.EYOT_GENE_VERSIONS_ENABLED,
         is_cerebellum=entity.is_cerebellum,
         created_at=entity.created_at,
         updated_at=entity.updated_at,

@@ -6,6 +6,7 @@ import type {
   MemoryKind,
   ReapResult,
 } from '@/lib/types';
+import { learningCommit } from './learningCommit';
 
 export function fetchMemorySummary(employeeId: string): Promise<unknown> {
   return api(`/learning/memories/${encodeURIComponent(employeeId)}/summary`);
@@ -18,16 +19,16 @@ export function distillEntity(
   engine: DistillEngine,
   memoryKindFilter: readonly MemoryKind[] | null = null,
 ): Promise<DistillResultOut> {
-  return api<DistillResultOut>(`/learning/entities/${encodeURIComponent(entityId)}/distill`, {
-    method: 'POST',
-    body: JSON.stringify({
+  return learningCommit<DistillResultOut>(
+    `/learning/entities/${encodeURIComponent(entityId)}/distill`,
+    {
       target_skill_slug: targetSkillSlug,
       engine,
       memory_kind_filter: memoryKindFilter,
       source_preset_slug: null,
       snapshot_only: false,
-    }),
-  });
+    },
+  );
 }
 
 export function reapInstance(
@@ -35,13 +36,10 @@ export function reapInstance(
   memoryKindFilter: readonly string[] | null,
   maxCapabilities = 10,
 ): Promise<ReapResult> {
-  return api<ReapResult>(`/learning/instances/${encodeURIComponent(instanceId)}/reap`, {
-    method: 'POST',
-    body: JSON.stringify({
-      memory_kind_filter: memoryKindFilter,
-      max_capabilities: maxCapabilities,
-      snapshot_only: false,
-    }),
+  return learningCommit<ReapResult>(`/learning/instances/${encodeURIComponent(instanceId)}/reap`, {
+    memory_kind_filter: memoryKindFilter,
+    max_capabilities: maxCapabilities,
+    snapshot_only: false,
   });
 }
 
@@ -53,17 +51,14 @@ export function combineCapabilities(
   entityId?: string | null,
   baseClassId?: string | null,
 ): Promise<CombineResult> {
-  return api<CombineResult>('/learning/capabilities/combine', {
-    method: 'POST',
-    body: JSON.stringify({
-      capability_names: capabilityNames,
-      gene_slug: geneSlug,
-      gene_name: geneName,
-      tags,
-      entity_id: entityId ?? null,
-      base_class_id: baseClassId ?? null,
-      snapshot_only: false,
-    }),
+  return learningCommit<CombineResult>('/learning/capabilities/combine', {
+    capability_names: capabilityNames,
+    gene_slug: geneSlug,
+    gene_name: geneName,
+    tags,
+    entity_id: entityId ?? null,
+    base_class_id: baseClassId ?? null,
+    snapshot_only: false,
   });
 }
 

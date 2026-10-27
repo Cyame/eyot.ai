@@ -35,6 +35,7 @@ class RestartResultOut(BaseModel):
     instance_id: str
     old_hash: str | None
     new_hash: str | None
+    upgrade_id: str | None = None
     status_after: str
 
 
@@ -64,3 +65,5 @@ class BatchRestartResultOut(BaseModel):
     restarted_at: str
     instance_ids: list[str]
     skipped: list[str]
+    upgrade_ids: list[str] = Field(default_factory=list)
+    application_status: str | None = None

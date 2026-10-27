@@ -15,6 +15,8 @@ export type KnowledgeEntry = {
   readonly key: string;
   readonly title: string;
   readonly body: string;
+  readonly content_kind?: 'unclassified' | 'content' | 'credential';
+  readonly binding_status?: string;
   readonly dimension_id: string | null;
   readonly scope: KnowledgeEntryScope;
   readonly organization_id: string | null;
@@ -47,6 +49,7 @@ export type OffsetPage<T> = {
 };
 
 export type KnowledgeEntryCreatePayload = {
+  readonly content_kind?: 'content' | 'credential';
   readonly key: string;
   readonly title: string;
   readonly body: string;
@@ -58,6 +61,7 @@ export type KnowledgeEntryCreatePayload = {
 };
 
 export type KnowledgeEntryUpdatePayload = {
+  readonly content_kind?: 'content' | 'credential';
   readonly key?: string;
   readonly title?: string;
   readonly body?: string;

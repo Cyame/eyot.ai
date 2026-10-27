@@ -11,6 +11,7 @@ import type { EntityDetail } from '@/lib/api/entities';
 import { resolveError } from '@/lib/apiError';
 import type { AiGene, AiGeneKind } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import ConfigurationPanel from './ConfigurationPanel';
 
 type AiGenesTabProps = {
   readonly entity: EntityDetail;
@@ -137,6 +138,9 @@ export default function AiGenesTab({ entity, onRefresh, onNotify }: AiGenesTabPr
 
   return (
     <section aria-labelledby="genes-tab-heading" className="space-y-5">
+      {entity.versioned_configuration && (
+        <ConfigurationPanel entity={entity} onRefresh={onRefresh} />
+      )}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="genes-tab-heading" className="text-sm font-semibold text-ink">
           {t('entityModal.tabs.ai_genes')}

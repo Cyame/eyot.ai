@@ -6,6 +6,7 @@ import type {
   PromoteResult,
   TransmuteResult,
 } from '@/lib/types';
+import { learningCommit } from './learningCommit';
 
 export type { TransmuteResult };
 
@@ -20,7 +21,13 @@ export type EntityDetail = {
   readonly description: string | null;
   readonly base_class_slug: string | null;
   readonly capabilities: readonly Capability[];
+  readonly versioned_configuration?: boolean;
+  readonly has_knowledge?: readonly string[] | null;
   readonly ai_genes: readonly {
+    readonly id?: string;
+    readonly version_id?: string;
+    readonly version?: string;
+    readonly content_hash?: string;
     readonly slug: string;
     readonly source: 'from_base_class' | 'extra_added';
   }[];
@@ -92,6 +99,8 @@ export type PromotePayload = {
   readonly from_instance_id?: string | null;
   readonly include_prompt_regen?: boolean;
   readonly snapshot_only?: boolean;
+  readonly request_key?: string;
+  readonly expected_hash?: string;
   readonly new_entity_name?: string | null;
   readonly new_entity_slug?: string | null;
 };
@@ -100,10 +109,10 @@ export function promoteEntity(
   entityId: string,
   payload: PromotePayload = {},
 ): Promise<PromoteResult> {
-  return api<PromoteResult>(`/learning/entities/${encodeURIComponent(entityId)}/promote`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return learningCommit<PromoteResult>(
+    `/learning/entities/${encodeURIComponent(entityId)}/promote`,
+    payload,
+  );
 }
 
 export function transmuteEntity(
@@ -112,13 +121,13 @@ export function transmuteEntity(
   targetBaseClassName: string,
   memoryKindFilter: readonly string[] | null,
 ): Promise<TransmuteResult> {
-  return api<TransmuteResult>(`/learning/entities/${encodeURIComponent(entityId)}/transmute`, {
-    method: 'POST',
-    body: JSON.stringify({
+  return learningCommit<TransmuteResult>(
+    `/learning/entities/${encodeURIComponent(entityId)}/transmute`,
+    {
       target_base_class_slug: targetBaseClassSlug,
       target_base_class_name: targetBaseClassName,
       memory_kind_filter: memoryKindFilter,
       snapshot_only: false,
-    }),
-  });
+    },
+  );
 }

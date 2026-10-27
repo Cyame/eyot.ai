@@ -108,3 +108,27 @@ def test_private_migration_cannot_claim_shared_data():
         validate_migration({"directories": [{"scope": "private", "path": "shared/data", "script": "", "verify": ""}]})
     with pytest.raises(ConflictError):
         validate_migration({"directories": [{"scope": "shared", "path": "../data", "script": "", "verify": ""}]})
+
+
+@pytest.mark.asyncio
+async def test_batch_restart_reserves_without_claiming_applied(session, instance_factory, monkeypatch):
+    from app.api.v1.instances import batch_restart_instances
+    from app.models.user import User
+    from app.schemas.instance_actions import BatchRestartRequest
+    from app.services.config_upgrades import consumer_gate
+
+    async def authorize(*args, **kwargs):
+        return None
+    monkeypatch.setattr("app.api.v1.instances.require_workspace_permission", authorize)
+    monkeypatch.setattr(settings, "EYOT_GENE_VERSIONS_ENABLED", True)
+    first = await instance_factory(active_hash="old-first", status="running")
+    second = await instance_factory(entity_id=first.entity_id, active_hash="old-second", status="running")
+    user = User(username=str(uuid4()), email="batch@example.test", password_hash="fixture")
+    session.add(user)
+    await session.flush()
+    result = await batch_restart_instances(BatchRestartRequest(instance_ids=[first.id, second.id]),
+        session, SimpleNamespace(user_id=user.id))
+    assert result.application_status == "pending" and len(result.upgrade_ids) == 2
+    assert first.active_hash == "old-first" and second.active_hash == "old-second"
+    assert first.status == second.status == "running"
+    assert await consumer_gate(session, first.id) and await consumer_gate(session, second.id)

@@ -279,6 +279,16 @@ export function manifestCapabilities(
       name,
       type: typeof type === 'string' ? type : '',
       description: typeof description === 'string' ? description : null,
+      ...(record.config_template && typeof record.config_template === 'object'
+        ? { config_template: record.config_template as Record<string, unknown> }
+        : {}),
+      ...(Array.isArray(record.required_knowledge)
+        ? {
+            required_knowledge: record.required_knowledge.filter(
+              (key): key is string => typeof key === 'string',
+            ),
+          }
+        : {}),
     });
   }
   return out;
@@ -299,7 +309,7 @@ export function resolveGeneCapabilities(
     if (byName.has(name)) continue;
     const option = options.find((o) => o.name === name);
     if (option !== undefined) {
-      byName.set(name, { name: option.name, type: option.type, description: option.description });
+      byName.set(name, { ...option });
     }
   }
   return [...byName.values()];
@@ -971,6 +981,8 @@ export function DeepSeaGenesPanel({ t }: { readonly t: TFn }) {
             name: entry.name,
             type: entry.type,
             description: entry.description,
+            config_template: entry.config_template,
+            required_knowledge: entry.required_knowledge,
           })),
         );
       })

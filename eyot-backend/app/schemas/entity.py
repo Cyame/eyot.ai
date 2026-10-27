@@ -77,6 +77,7 @@ class EntityOut(BaseModel):
     # a write truth. Items are ``{"slug": ..., "source": "extra_added" |
     # "from_base_class"}``.
     ai_genes: list | dict | None = None
+    versioned_configuration: bool = False
     is_cerebellum: bool = False
     created_at: datetime
     updated_at: datetime
