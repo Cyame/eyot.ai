@@ -1778,7 +1778,7 @@
     "status": {
       "due": "Waiting to dispatch",
       "dispatched": "Dispatched; awaiting application",
-      "applied": "Executing",
+      "applied": "Applied; awaiting result",
       "completed": "Execution succeeded",
       "blocked": "Blocked",
       "failed": "Execution failed",

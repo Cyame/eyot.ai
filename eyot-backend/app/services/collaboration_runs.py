@@ -157,6 +157,8 @@ async def refresh_run(db, run):
     run.execution_id = item.execution_id
     execution = (await db.get(InstanceExecution, item.execution_id, populate_existing=True)
                  if item.execution_id else None)
+    if execution:
+        run.configuration_hash = (execution.result or {}).get("_configuration_hash")
     # A terminal execution remains the authority even if a lease/transport expired.
     if execution and execution.status in {"completed", "blocked", "failed", "interrupted"}:
         if not item.acked_at:

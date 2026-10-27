@@ -75,8 +75,13 @@ async def test_real_receipts_and_report_drive_business_completion(session, insta
     instance, _, _, task = await setup_run(session, instance_factory)
     state = await claim_owner(session, instance.id, str(uuid4()), [])
     state.runtime_ready = True
+    instance.active_hash = "1" * 64
     await advance_runs(session)
     assert task.status == "dispatched" and task.applied_at is None
+    # An upgrade may apply while this input is still queued. Capture the
+    # configuration when the execution actually starts, not at trigger time.
+    instance.active_hash = "2" * 64
+    await session.flush()
     claim = (await claim_inputs(session, instance.id, state.owner_epoch))[0]
     await input_receipt(session, instance.id, state.owner_epoch, claim["input_id"], "accepted")
     await refresh_run(session, task)
@@ -88,9 +93,12 @@ async def test_real_receipts_and_report_drive_business_completion(session, insta
     await save_report(session, execution, str(uuid4()), {"outcome": "ok", "tldr": "verified",
                                                       "validation": ["observed bytes"]})
     await finalize_execution(session, execution, source_event_id=str(uuid4()), outcome="completed")
+    instance.active_hash = "3" * 64
+    await session.flush()
     await refresh_run(session, task)
     assert task.status == "completed" and task.result["report"]["validation"] == ["observed bytes"]
     assert not task.result["shared_execution"] and task.review_status == "unreviewed"
+    assert task.configuration_hash == "2" * 64
 
 
 @pytest.mark.asyncio

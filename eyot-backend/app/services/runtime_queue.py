@@ -138,7 +138,7 @@ async def claim_inputs(db: AsyncSession, instance_id: str, owner_epoch: int, *, 
     if not gate and not run and can_start and not state.breaker_reason and state.loop_status != "paused":
         run = await create_execution(db, instance_id, root_turn_id=can_start.turn_id)
         if can_start.independent:
-            run.result = {"_independent_input_id": can_start.id}
+            run.result = {**(run.result or {}), "_independent_input_id": can_start.id}
         from app.services.composer_transcript import append_composer_message
 
         instance = await db.get(Instance, instance_id)

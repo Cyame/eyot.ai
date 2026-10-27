@@ -105,6 +105,7 @@ async def create_execution(db: AsyncSession, instance_id: str, *, root_turn_id: 
     execution = InstanceExecution(
         instance_id=instance_id, workspace_id=instance.workspace_id,
         root_turn_id=root_turn_id, owner_epoch=state.owner_epoch,
+        result={"_configuration_hash": instance.active_hash},
     )
     db.add(execution)
     await db.flush()
