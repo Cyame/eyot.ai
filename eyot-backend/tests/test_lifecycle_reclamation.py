@@ -18,7 +18,7 @@ from app.models.deploy_record import DeployRecord
 from app.models.lifecycle import RuntimeCleanup
 from app.schemas.auth import CurrentUser
 from app.services import deploy_service
-from app.services.lifecycle import delete_tree
+from app.services.lifecycle import delete_tree, request_cleanup
 from app.services.lifecycle_coordinator import reconcile_cleanup
 from app.services.runtime_reclaimer import CleanupBlocked, RuntimeReclaimer
 from tests.test_lifecycle_deletion import graph
@@ -128,6 +128,10 @@ async def test_own_receipts_remain_accessible_after_org_deletion_and_hide_other_
     identifier = records[0].id
     records[0].status, records[0].resources = "blocked", [{"uid": "frozen"}]
     await session.commit()
+    from app.models.instance import Instance
+    repeated = await request_cleanup(session, await session.get(Instance, records[0].instance_id),
+                                     actor=str(uuid4()))
+    assert repeated.requested_by == ids["actor"]  # idempotency cannot transfer the original receipt
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
     async def db():

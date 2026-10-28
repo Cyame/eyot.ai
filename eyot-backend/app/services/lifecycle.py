@@ -43,7 +43,7 @@ async def request_cleanup(db, instance, *, actor=None, source_kind="instance", s
         or_(RuntimeCleanup.operation_key == key, RuntimeCleanup.status.in_(ACTIVE_CLEANUPS)))
         .order_by(RuntimeCleanup.status.in_(ACTIVE_CLEANUPS).desc(), RuntimeCleanup.created_at.desc()).limit(1))
     if old:
-        if actor is not None:
+        if actor is not None and old.requested_by is None:
             old.requested_by = actor
         return old
     scope = await load_resource_scope(db, "workspace", instance.workspace_id, include_deleted=True)
