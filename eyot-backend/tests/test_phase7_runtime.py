@@ -5,6 +5,8 @@ All tests use the ``client`` fixture (isolated DB clone + JWT auth).
 Each test creates its own workspace/membership/entity data.
 """
 
+from unittest.mock import AsyncMock
+
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
@@ -17,6 +19,10 @@ from app.models.user import User
 
 @pytest.fixture(autouse=True)
 def _raise_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # These tests cover the explicit local DB state machine, independently of
+    # whichever kubeconfig the isolated PostgreSQL runner needs for forwarding.
+    monkeypatch.setenv("EYOT_K8S_DISABLED", "true")
+    monkeypatch.setattr("app.api.v1.instances.svc_scale_instance_runtime", AsyncMock())
     monkeypatch.setattr(
         "app.core.middleware.rate_limit.MAX_REQUESTS_PER_WINDOW",
         100_000,
