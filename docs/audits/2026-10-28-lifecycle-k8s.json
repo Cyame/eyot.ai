@@ -1,0 +1,166 @@
+{
+  "source_commit": "f29a6156677e5b48e1a955f9201a3a8afe92c22f",
+  "namespace": "eyot-lifecycle-test-059",
+  "backend": "gene-qa-74fc95f04ef3-backend",
+  "instance_id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+  "runtime_pod_uid": "5c8f314d-89bf-41ab-a85f-8df4806bf71a",
+  "runtime_image": "docker-pullable://localhost:5001/eyot-instance-base@sha256:62886c696653c2c2d473bf67c765225eb42681979165ef829710e61dc8b4589f",
+  "pvc_uid": "924193cf-c9d0-4133-85a7-2fac60d0757b",
+  "cleanup": {
+    "id": "100eb934-c1a0-4852-ad49-ccef8b5264d5",
+    "instance_id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+    "organization_id": "ea1eccb2-234f-4b7e-972b-203431aa1ff3",
+    "namespace_id": "d6243d00-d77d-4486-95a5-153f5d605dfc",
+    "workspace_id": "0f52bd31-c93b-448e-ade1-65f1767fda92",
+    "source_kind": "workspace",
+    "source_id": "0f52bd31-c93b-448e-ade1-65f1767fda92",
+    "status": "completed",
+    "attempt": 2,
+    "error_code": null,
+    "resources": [
+      {
+        "uid": "7ad0d2e5-c5fe-4611-90ce-cf1d2be5ede3",
+        "kind": "Namespace",
+        "name": "eyot-inst-ca92dcf4a66f476c8aa3",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "kubernetes.io/metadata.name": "eyot-inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [],
+        "retained": true
+      },
+      {
+        "uid": "e8100d37-dcba-443c-8b24-c10936d4083b",
+        "kind": "Deployment",
+        "name": "inst-ca92dcf4a66f476c8aa3",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [],
+        "retained": false
+      },
+      {
+        "uid": "06685c39-9ee1-4190-aaef-0a6211f181ff",
+        "kind": "ReplicaSet",
+        "name": "inst-ca92dcf4a66f476c8aa3-55fdf67f77",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "pod-template-hash": "55fdf67f77",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [
+          "e8100d37-dcba-443c-8b24-c10936d4083b"
+        ],
+        "retained": false
+      },
+      {
+        "uid": "5c8f314d-89bf-41ab-a85f-8df4806bf71a",
+        "kind": "Pod",
+        "name": "inst-ca92dcf4a66f476c8aa3-55fdf67f77-kbjgz",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "pod-template-hash": "55fdf67f77",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [
+          "06685c39-9ee1-4190-aaef-0a6211f181ff"
+        ],
+        "retained": false
+      },
+      {
+        "uid": "a5f45c2f-daba-4dbd-afb9-4c2d77d5fc12",
+        "kind": "Service",
+        "name": "inst-ca92dcf4a66f476c8aa3",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [],
+        "retained": false
+      },
+      {
+        "uid": "58e1ef3a-4fb4-43f7-ba09-3d52bbdb5f76",
+        "kind": "ConfigMap",
+        "name": "inst-ca92dcf4a66f476c8aa3-config",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [],
+        "retained": false
+      },
+      {
+        "uid": "ca1b5cfa-d40a-48b2-bcfc-fcd7c8e6406e",
+        "kind": "Secret",
+        "name": "inst-ca92dcf4a66f476c8aa3-env",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [],
+        "retained": false
+      },
+      {
+        "uid": "7a950c1f-9306-4467-afc9-bfe1bb7803ac",
+        "kind": "NetworkPolicy",
+        "name": "inst-ca92dcf4a66f476c8aa3-np",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [],
+        "retained": false
+      },
+      {
+        "uid": "924193cf-c9d0-4133-85a7-2fac60d0757b",
+        "kind": "PersistentVolumeClaim",
+        "name": "inst-ca92dcf4a66f476c8aa3-data",
+        "labels": {
+          "eyot/image-tag": "0.83.0",
+          "eyot/instance-id": "ca92dcf4-a66f-476c-8aa3-465ea1f99dc7",
+          "app.kubernetes.io/name": "inst-ca92dcf4a66f476c8aa3",
+          "app.kubernetes.io/managed-by": "eyot"
+        },
+        "owners": [],
+        "retained": true
+      }
+    ],
+    "retained": [
+      "namespace",
+      "pvc",
+      "shared",
+      "work"
+    ],
+    "stopped_confirmed": true,
+    "created_at": "2026-10-28T13:19:34.439148+00:00",
+    "completed_at": "2026-10-28T13:20:13.335642+00:00"
+  },
+  "checks": [
+    "workspace_deleted_during_real_pi_provider_call",
+    "identity_revoked_and_shared_entity_other_workspace_preserved",
+    "real_unplanned_workload_blocks_cleanup_without_false_stop",
+    "restart_retry_preserves_frozen_inventory_and_confirms_actual_absence",
+    "fresh_reader_remounts_retained_pvc_and_shared_files",
+    "own_cleanup_receipt_remains_visible_after_organization_deletion",
+    "platform_orphan_observation_does_not_delete_unknown_namespace"
+  ],
+  "external_paid_calls": 0
+}

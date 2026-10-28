@@ -8,6 +8,7 @@ Covers:
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -196,8 +197,10 @@ class TestInstanceRestart:
 
     async def test_restart_while_running_stops_and_redeploys(
         self, client: TestClient, auth_token: str, auth_user_id: str,
-        session: AsyncSession,
+        session: AsyncSession, monkeypatch,
     ) -> None:
+        scale = AsyncMock()
+        monkeypatch.setattr("app.services.instance_restart.svc_scale_instance_runtime", scale)
         h = _auth(auth_token)
         workspace_id = _setup_workspace(client, auth_token)
         entity_id = _create_entity(client, auth_token)
@@ -216,11 +219,14 @@ class TestInstanceRestart:
         body = resp.json()
         assert body["instance_id"] == instance_id
         assert body["status_after"] in {"deploying", "restarting", "pending", "failed", "running"}
+        scale.assert_awaited_once_with(instance_id, 0)
 
     async def test_restart_with_force_bypasses_running(
         self, client: TestClient, auth_token: str, auth_user_id: str,
-        session: AsyncSession,
+        session: AsyncSession, monkeypatch,
     ) -> None:
+        scale = AsyncMock()
+        monkeypatch.setattr("app.services.instance_restart.svc_scale_instance_runtime", scale)
         h = _auth(auth_token)
         workspace_id = _setup_workspace(client, auth_token)
         entity_id = _create_entity(client, auth_token)

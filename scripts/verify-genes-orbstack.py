@@ -197,7 +197,9 @@ def setup(state_path):
     binding = {
         "apiVersion": "rbac.authorization.k8s.io/v1",
         "kind": "ClusterRoleBinding",
-        "metadata": {"name": backend, "labels": {qa.LABEL: state["run_id"]}},
+        "metadata": {"name": backend, "labels": {qa.LABEL: state["run_id"]},
+            "ownerReferences": [{"apiVersion": "v1", "kind": "Namespace", "name": qa.NAMESPACE,
+                "uid": json.loads(qa.kubectl("get", "namespace/" + qa.NAMESPACE, "-o", "json"))["metadata"]["uid"]}]},
         "roleRef": {
             "apiGroup": "rbac.authorization.k8s.io",
             "kind": "ClusterRole",
