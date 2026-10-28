@@ -1,6 +1,6 @@
 # Eyot 产品设计
 
-给人读的产品设计：它是什么、为什么这样切、远期故意留白什么。名词释义在 [`terminology.zh.md`](terminology.zh.md)。技术怎么落地、和代码是否一致，见 [`architecture.zh.md`](architecture.zh.md)。工程规格仍以 `.omo/evidence/audit-product-design.md` 为准；命名决策以 `.omo/evidence/v5-rename-decisions.md` 为准。
+给人读的产品设计：它是什么、为什么这样切、远期故意留白什么。名词释义在 [`terminology.zh.md`](terminology.zh.md)。技术怎么落地、和代码是否一致，见 [`architecture.zh.md`](architecture.zh.md)。工程规格仍以 `docs/specs/audit-product-design.md` 为准；命名决策以 `docs/specs/v5-rename-decisions.md` 为准。
 
 ---
 

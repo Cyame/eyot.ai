@@ -1,6 +1,6 @@
 # Eyot terminology
 
-> **Canonical names**: v5 display names (山海 + 生物). Decision SoT: `.omo/evidence/v5-rename-decisions.md`.
+> **Canonical names**: v5 display names (山海 + 生物). Decision SoT: `docs/specs/v5-rename-decisions.md`.
 > **Readable Chinese**: [`terminology.zh.md`](terminology.zh.md). Lookup table: [`metaphor-name-table.md`](metaphor-name-table.md).
 > Historical 15d (Cthulhu) snapshot: `docs/archive/terminology-15d.md` (read-only; not current).
 
@@ -139,4 +139,4 @@ These are persisted types. Product copy uses the display names above.
 
 ---
 
-*Living glossary. Chinese: `docs/terminology.zh.md`. Mapping: `docs/metaphor-name-table.md`. Naming SoT: `.omo/evidence/v5-rename-decisions.md`.*
+*Living glossary. Chinese: `docs/terminology.zh.md`. Mapping: `docs/metaphor-name-table.md`. Naming SoT: `docs/specs/v5-rename-decisions.md`.*

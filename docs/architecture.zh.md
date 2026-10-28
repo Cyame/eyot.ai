@@ -4,6 +4,8 @@
 
 本文对照 **当前代码**（`eyot-backend` / `eyot-portal` / `eyot-instance-host` / `eyot-artifacts`）整理。和产品设计不一致的地方单独写在 §12，不当成已经落地。
 
+2026-10-28：当前部署已采用 A–D 的统一执行契约，工序 E 实施中。设计主本和执行计划已移至 `docs/specs/`、`docs/plans/`；`.omo/`、`.github/`继续忽略，CI/CD当前不维护。以下运行链路按 runtime v2 描述，历史旁路不作线上真源。
+
 ---
 
 ## 1. 全景
@@ -27,7 +29,7 @@
   eyot-backend         FastAPI :4510
     │
     ├─ PostgreSQL      领域真相（软删）
-    ├─ 进程内          Harness 注册表 / Composer turn 队列 / 限流 / TaskQueue
+    ├─ 进程内          Tunnel 连接 / 限流 / TaskQueue / 旧 Harness registry
     │
     └─ WS /api/v1/tunnel/connect   ◄── 出站拨号
               ▲
@@ -74,7 +76,7 @@ app/agent_runtime/    进程内 Boulder 循环（本地 / 旧 K8s poll 路径，
 
 请求中间件（外→内）：RequestID → Logging → CORS → Auth（抽 JWT）→ RateLimit（内存，600 次 / 60s，只计 `/api/`）。
 
-生命周期（`app/main.py`）：loguru、进程级 `EYOT_API_TOKEN`（注入后裔 pod）、内存 TaskQueue、daily-report 调度、HarnessSupervisor 再水合、`ensure_system_seeds`（Alembic 只管 schema，种子数据幂等注入）。
+生命周期（`app/main.py`）：日志、内存 TaskQueue、daily-report 调度、运行时/配置升级/协作协调器和 `ensure_system_seeds`。启用 runtime v2 时不启动旧 Harness 循环；Alembic 只管 schema，种子由应用幂等注入。
 
 错误统一信封：`error_code` / `message_key` / `message` / `details` / `request_id`。业务代码抛 `EyotError` 子类，不手写 `HTTPException`。
 
@@ -149,9 +151,9 @@ Membership **不是**鉴权源。
 
 没有大陆合同，或原子数为 0：这座大陆对你不可见。静态 `role` 列已物理删除。
 
-内部后裔调用走另一套：`/api/v1/internal/*` 用进程 `EYOT_API_TOKEN`（`secrets.compare_digest`），给 Host / 旧 poll 循环上报事件、拉控制、写粮仓，不给浏览器。
+内部后裔调用使用逐 Instance 的 `proxy_token` 和 `X-Eyot-Instance-Id`，服务端推导大陆、生境和身份，不能使用共享 `EYOT_API_TOKEN` 扩权。runtime工具进一步核对当前 execution 和 owner epoch；旧凭据、已删资源或祖先失效时拒绝。
 
-Tunnel 鉴权是第三套：Host 第一条帧 `auth`，payload 里 `instance_id` + `proxy_token`，对上 `instances.proxy_token` 才 `auth.ok`。
+Tunnel 首帧同样验证逐 Instance 身份，并协商公共契约 v2、owner ID、epoch和租约。认证成功不代表 adapter 已可执行；ready 由真实初始化与心跳事实决定。
 
 ---
 
@@ -161,27 +163,17 @@ Tunnel 鉴权是第三套：Host 第一条帧 `auth`，payload 里 `instance_id`
 
 ```
 ComposerPanel
-  → 前端 slash-parser.ts（与 Python parse_turn 对测）
-  → POST /workspaces/{id}/composer/turns  （或等价 stream 入口）
-  → composer_turns.start_turn
-       │
-       ├─ Tunnel 已连接该 instance？
-       │     是 → tunnel_hub.send_chat_request  （chat.request）
-       │           Host ChatBridge → PiRpc
-       │           上行 chunk/done/error/activity
-       │           进程内 turn 队列 → SSE 给浏览器
-       │
-       └─ 否 → stub / LLMClient 兜底（via_tunnel=false）
-  → 同时：directive_router
-       parse_turn → 按指令族分流
-         GLOBAL / PER-PRESET → message_router（兽道门）
-         CONTROL             → HarnessSupervisor
-         LEARNING            → distill 等
+  → 指令解析与目标/兽道/权限检查
+  → runtime_queue.enqueue_user_input，持久保存输入
+  → runtime_coordinator 在唯一 owner 租约下派发
+  → Tunnel chat.request → Host RuntimeSession → PiAdapter → pi
+  → accepted / applied / execution facts，事务提交后回执
+  → ExecutionEvent 持久日志 → 可续读 SSE → Composer
 ```
 
 `message_router`：活跃 Passage（任一方向）才投递给目标后裔。没有兽道：**不**代理到目标 Host，走小脑模板回复 + `notify` 协作任务，并记 `messaging.delivery_blocked`。这和产品设计一致；小脑「真业务」仍是模板。
 
-投递默认：loop `running` → `soft_inject`；空闲 / 无状态 → `wake`。行写入 `instance_inject_queue`，Host 轮询 ACK。`notify` 只留线索。硬中断仍是 `/interrupt`。
+投递默认：running 的追加输入在安全点应用，idle 可 wake；离线保留持久队列，不由控制面伪造模型回复。Host 通过 WS 收到协调器派发的输入，接受和实际应用分别回执；notify 仅记录，不启动模型。独立定时任务等实例空闲且使用独立 execution，见[协作契约](collaboration-hardening.md)。
 
 邻居列表：`GET /workspaces/{id}/mention-candidates` 只返回兽道邻居；用户仍可打出非邻居 `@`，投递阶段再进小脑路径。
 
@@ -189,13 +181,13 @@ ComposerPanel
 
 ## 7. Harness
 
-`HarnessSupervisor` 是 **进程内单例**：内存 registry（continuation / token / checkpoint）+ 事件 handler。handler **不写库**；DB 变更由 API 层 `handle_*` 在自己的事务里做。启动时从 `instance_loop_states` 把 `running` 行再水合。
+runtime v2 由数据库持久执行、owner租约、控制请求和事实回执协调；`runtime_coordinator.py` 执行四路 breaker 策略。请求/接受/应用/失败分别记录，不能用 API 已返回或在内存登记代替控制实际生效。`HarnessSupervisor` registry保留旧路径，当前生产执行不以其为真源。
 
 `Instance.status`（creating / deploying / running / failed…）和 `LoopStatus`（idle / running / paused / interrupted / completed / failed）正交。熔断绊住循环 **不** 去改基础设施 status。
 
-控制命令：`/interrupt` `/pause` `/resume` `/status` `/snapshot`。四路熔断在 `harness_breakers`。Boulder snapshot / notepad 字段在 loop_state 上。
+控制命令：`/interrupt` `/pause` `/resume` `/status` `/snapshot`。暂停在真实安全点生效，恢复沿同一执行上下文，必要时使用经验证的 checkpoint；中断须确认原生进程与工具停止。Boulder、实际用量和结构化结果均由执行事实记录。
 
-限制（实现事实）：registry 不跨进程。后端 replica=1（orbstack 清单也是 1）。多副本前必须把 turn 队列、限流、Harness 注册表外置。
+后端当前 replica=1，Tunnel连接、限流和部分辅助任务仍在进程内；持久执行、输入和SSE游标已在数据库。扩容前仍需解决连接路由和进程内辅助状态，不能把当前实现描述为已交付多副本控制面。
 
 ---
 
@@ -209,33 +201,33 @@ Pod 里入口是 Host，不是 Python `agent_runtime`：
 
 1. `materializeAgentBundle` 把始祖/血脉配置落到工作区
 2. 出站连 `ws://…/api/v1/tunnel/connect`
-3. `PiRpc` spawn `pi --mode rpc --no-session`
-4. `ChatBridge` 把 pi 的 `message_update` / `text_delta` / `agent_end` **消化掉**，只向 Tunnel 发中立类型
+3. `RuntimeSession` 建立公共租约/持久回执，`PiAdapter` 启动带持久 session 与 managed extension 的 `pi --mode rpc`
+4. adapter 将原生上下文观察、安全点、工具和执行事件转换为公共事实；pi session 和命令不成为公共接口
 
 信封（两端枚举必须 1:1，`protocol.py` ↔ `protocol.ts`）：
 
 下行：`auth.ok` / `auth.error` / `chat.request` / `control` / `ping`  
-上行：`auth` / `chat.response.chunk|done|error|activity` / `pong`
+上行：`auth` / `runtime.event` / `chat.response.chunk|activity` / `pong`；事实回执使用 `runtime.ack`。旧 done/error 类型保留协议兼容，不作为 v2 执行成功的事实来源。
 
 纪律（已在 v5.1 清过泄漏）：错误码禁止带 runtime 名（`host_*` / `turn_rejected`）；`control` 用 `interrupt|pause|resume`；done 不带 `finish_reason`。pi 命令名留在 Host 内部。
 
-**2026-10-26 接入设计约束（待落实）**：公共边界扩展为完整的[后裔统一接入契约](runtime-integration.md)，覆盖消息、投递、控制回执、执行状态、用量和 checkpoint。当前定制 pi Host 是首个 adapter，未来其它 harness/engine 或自研 ReAct agent 可实现同一契约。G06 当前仍缺控制发送调用方、pause/resume 处理和实际执行回执；`resume` 还会启动后端 Python loop。接口中立已有基础，完整控制闭环尚未实现。
+**已落实的接入契约**：公共消息、控制回执、执行状态、用量和checkpoint遵守[统一契约](runtime-integration.md)，以真实pi和独立非pi执行者验收。只有实际生效才applied；resume不另起Python循环；租约过期后的接管须有旧执行者停止证明。不同生产runtime的产品接入仍未交付。
 
 ### 8.2 创生与注入
 
 创生时 `knowledge_spawn` 把 has 知识解析进 `runtime_config["knowledge"]`；缺 require 只提示，不阻断。知识真源仍是 `knowledge_entries` 表，配置里那份是注入快照。
 
-粮仓：pod `shared/` 与 DB `FornixFile` 双写（`fornix_sync`）；失败回滚，不静默单边成功。`work/` 是私有 tmp，Host `hub_write` 可以写 work 但不镜像成共享行。
+粮仓以实际文件系统为真源，FornixFile是索引；原子写文件后以journal协调索引，刷新失败可重建，不以丢弃真实文件掩盖双写失败。Host `hub_read`/`hub_write` 使用受身份和路径约束的公共工具；共享产物写 shared，work 是私有工作区。
 
 ### 8.3 还在仓库里的旁路
 
 | 路径 | 何时 | 说明 |
 |---|---|---|
-| Composer stub / `LLMClient` | Tunnel 未连上或 `send` 失败 | `composer_turns` 明确 fallback |
+| Composer stub / `LLMClient` | 显式旧开关路径 | runtime v2 默认关闭该替代执行路径，离线保留队列 |
 | `app/agent_runtime/loop.py` | 本地模式 `emit()`；K8s 模式 HTTP `internal/events` + `control/poll` | 旧 Boulder 进程内循环，测试仍覆盖；**不是**当前 pod 主入口 |
 | `python -m app.agent_runtime` | 历史 pod 入口 | 现网镜像走 Host |
 
-当前生产后裔由 pi Host 驱动，这是首个接入实现。没连上 Tunnel 时，控制面用 LLM/stub 把 Composer 聊完，后裔身体不在场；该旁路不构成第二种生产 harness，也不能在 G06 resume 时作为同一 Instance 的另一执行者。
+当前生产后裔由 pi Host 驱动。旧包和测试不代表另一条当前执行主路径；启用runtime v2后不以stub/LLM伪造离线后裔的业务完成，也不在resume时启动第二个执行者。
 
 外接已运行的 pi（attach）**没有**实现。Instance 行上也没有 runtime 类型列可热切换——符合「绑定后不热切换」，但 attach 语义本身尚未建模。
 
@@ -298,9 +290,9 @@ slash 语法前后端双份实现，有对测。这是协议，不是 UI 独有�
 |---|---|
 | 小脑真业务 `@` | 模板 + notify-only |
 | `cerebellum_agents` 表 | 仍在；workspace 创建会看遗留行；`cerebellum_migration.py` 负责迁到 Entity |
-| Composer 无 Host | stub/LLM，不是 pi |
+| Composer 无 Host | 当前默认持久排队；显式旧开关的stub/LLM路径不代表真实后裔完成 |
 | `agent_runtime` 包 | 仍可跑，不是 Host 主路径 |
-| 进程内状态 | turn 队列、限流、Harness registry、TaskQueue 均内存；重启丢失；单 replica |
+| 进程内状态 | Tunnel、限流、辅助registry/TaskQueue仍单replica；执行、输入和输出日志已有持久真源 |
 | Redis / OTel / S3 标本 | 协议留缝，未换生产后端 |
 | 外接 runtime | 无 attach API / 无目录授权面 |
 | 工单入口 | 无工单表 / 无中枢搭网器 / 小脑不回「任务结论」给提单人 |
@@ -333,9 +325,9 @@ slash 语法前后端双份实现，有对测。这是协议，不是 UI 独有�
 | 指令 / 近邻 | `app/core/directive_router.py` · `message_router.py` |
 | Composer / Tunnel 调度 | `app/core/composer_turns.py` · `services/tunnel/` |
 | 注入队列 | `app/core/inject_queue.py` |
-| Harness | `app/core/harness_supervisor.py` |
+| Harness | `app/services/runtime_{coordinator,controls,events}.py`；旧`harness_supervisor`不作默认执行真源 |
 | 部署 | `app/services/deploy_service.py` |
-| Host | `eyot-instance-host/src/{main,protocol,chat-bridge,pi-rpc,tunnel-client}.ts` |
+| Host | `eyot-instance-host/src/{main,runtime-session,runtime-journal,pi-adapter,pi-rpc,tunnel-client}.ts` |
 | Portal 会话 | `eyot-portal/src/stores/session.ts` · `lib/api.ts` · `router/index.tsx` |
 | 种子 | `app/core/seeds.py` · `builtin_presets.py` |
 

@@ -1,7 +1,7 @@
 # Eyot Metaphor Name Table
 
 > **Canonical mapping**: code/DB/API English → Portal Chinese (山海 + 生物).
-> Decision SoT: `.omo/evidence/v5-rename-decisions.md`.
+> Decision SoT: `docs/specs/v5-rename-decisions.md`.
 > Readable Chinese: [`terminology.zh.md`](terminology.zh.md). English glossary: [`terminology.md`](terminology.md).
 > Historical 15d table: `docs/archive/metaphor-name-table-15d.md` (read-only).
 

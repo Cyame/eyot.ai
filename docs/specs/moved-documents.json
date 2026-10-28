@@ -1,0 +1,90 @@
+{
+  "date": "2026-10-28",
+  "documents": [
+    {
+      "from": ".omo/evidence/audit-product-design.md",
+      "to": "docs/specs/audit-product-design.md",
+      "source_sha256": "3c2927da54a1ca6f504cea446265fa69b5fd8eac605368236f7711c76f14e3f7"
+    },
+    {
+      "from": ".omo/evidence/audit-conclusions.md",
+      "to": "docs/specs/audit-conclusions.md",
+      "source_sha256": "d594de464ecfd1aef4ed139b4cd6c38753eecbaacb4dbe0b0065e0c88f5b7bc5"
+    },
+    {
+      "from": ".omo/evidence/audit-ambiguity-clarifications.md",
+      "to": "docs/specs/audit-ambiguity-clarifications.md",
+      "source_sha256": "8a898471db30c92dcf097364aded088b6a9863b981947c68b91a0ee21b911899"
+    },
+    {
+      "from": ".omo/evidence/audit-v4-design-review.md",
+      "to": "docs/specs/audit-v4-design-review.md",
+      "source_sha256": "75da149b773957ba1b34e57d683959990c8ce96141a7a64957d65d9ba73d4a35"
+    },
+    {
+      "from": ".omo/evidence/v5-rename-decisions.md",
+      "to": "docs/specs/v5-rename-decisions.md",
+      "source_sha256": "9ca94057ad64dfd0a90c8b6cb71c4cbee954f92755ba8cd8257b37514bf87f71"
+    },
+    {
+      "from": ".omo/evidence/v4-0-migration-spec.md",
+      "to": "docs/specs/v4-0-migration-spec.md",
+      "source_sha256": "99a822e9187059b5f045f8918ee603c550c086c1117a806c0ddef9727a575e5c"
+    },
+    {
+      "from": ".omo/evidence/audit-review.md",
+      "to": "docs/specs/audit-review.md",
+      "source_sha256": "6e7940bb3ed03fda27254d70c453232fb542badf1a2871f1eba1b8f49f6d2fb9"
+    },
+    {
+      "from": ".omo/evidence/audit-cross-reference.md",
+      "to": "docs/specs/audit-cross-reference.md",
+      "source_sha256": "f0850943ad9d3e58fc693ccd1e5771b0c4ba8daf86a1447fcba43ef6bf79f571"
+    },
+    {
+      "from": ".omo/evidence/audit-implementation.md",
+      "to": "docs/specs/audit-implementation.md",
+      "source_sha256": "8075142cd27096c3912d24b3198dbecd9b075e607e8afc156d2d76129b061546"
+    },
+    {
+      "from": ".omo/plans/0x-roadmap.md",
+      "to": "docs/plans/0x-roadmap.md",
+      "source_sha256": "7c74f00b212a15015b222abe538700f6e0f0456d6e61676d9379a8ccff8596cc"
+    },
+    {
+      "from": ".omo/plans/0-5-x-hardening.md",
+      "to": "docs/plans/0-5-x-hardening.md",
+      "source_sha256": "aee67662ce250fc40dbbd987b49b3a972a9184e28328364d02133783fc0008d2"
+    },
+    {
+      "from": ".omo/plans/0-5-4-dependency-watchdog.md",
+      "to": "docs/plans/0-5-4-dependency-watchdog.md",
+      "source_sha256": "8a2007ccdd771174dba5475809e5ef6bbfe6e52872f3324aa1af8f39d346d913"
+    },
+    {
+      "from": ".omo/plans/0-5-5-boundary-hardening.md",
+      "to": "docs/plans/0-5-5-boundary-hardening.md",
+      "source_sha256": "3e112b1427578bc5e5d311cb8448d79bbcfc1fb9a2eeb7019cd71e5e98a9a6c4"
+    },
+    {
+      "from": ".omo/plans/0-5-6-execution-hardening.md",
+      "to": "docs/plans/0-5-6-execution-hardening.md",
+      "source_sha256": "075aa0eef2ed34c2055286764397baa4df6f31b78d093ac8fa3db4c657b451fe"
+    },
+    {
+      "from": ".omo/plans/0-5-8-collaboration-hardening.md",
+      "to": "docs/plans/0-5-8-collaboration-hardening.md",
+      "source_sha256": "cd509c8008b0607acdb5e2742de3cde68083d23b13e114fae0185b8620162466"
+    },
+    {
+      "from": ".omo/drafts/composer-multimodal.md",
+      "to": "docs/drafts/composer-multimodal.md",
+      "source_sha256": "23a9687a50a042aa5a1e02d7e5c29a5a52c7a022725203fd724a34d1c86eaf63"
+    },
+    {
+      "from": ".omo/drafts/session-engine-v2.md",
+      "to": "docs/drafts/session-engine-v2.md",
+      "source_sha256": "548ab197ea1bafdb06c032cbd01833dd9f4fc1c9493a24d18fa36ea8dda1fcb6"
+    }
+  ]
+}

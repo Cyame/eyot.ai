@@ -1,11 +1,11 @@
 # Eyot System Roadmap & Blueprint
 
 > **Status**: Living document. System goal blueprint + current program.
-> **Design SoT**: `.omo/evidence/audit-product-design.md` (function) + `.omo/evidence/v5-rename-decisions.md` (names).
-> **Current program**: **0.5.x hardening** — `.omo/plans/0-5-x-hardening.md` (overview `.omo/plans/0x-roadmap.md`).
+> **Design SoT**: `docs/specs/audit-product-design.md` (function) + `docs/specs/v5-rename-decisions.md` (names).
+> **Current program**: **0.5.x hardening** — `docs/plans/0-5-x-hardening.md` (overview `docs/plans/0x-roadmap.md`).
 > **Naming (read these)**: [`terminology.zh.md`](terminology.zh.md) · [`terminology.md`](terminology.md) · [`metaphor-name-table.md`](metaphor-name-table.md).
 > **Archived PRDs / old subsystem docs**: [`archive/`](archive/) — do not treat as current direction.
-> **Last revision**: 2026-10-28（工序 E proposal 待确认；当前交付版本仍为 0.5.8.dev1）.
+> **Last revision**: 2026-10-28（0.5.9.dev1 工序 E 按用户修订实施中；最近完整交付为 0.5.8.dev1）.
 
 ---
 
@@ -20,7 +20,7 @@
 
 ### 0.1 Active program — 0.5.x 既有功能固化
 
-2026-10-28：用户要求继续，已整理[工序 E proposal](lifecycle-delivery-hardening.md)，范围为 G17、G20、按收益处理 G21。存储保留和回收规则、版本与执行范围待确认；当前产品版本不变，G17/G20/G21 未关闭。
+2026-10-28：`0.5.9.dev1` [工序 E](lifecycle-delivery-hardening.md)按用户修订实施中。`.omo/`和`.github/`继续忽略，CI/CD本轮不维护；持久设计/计划已移入[文档主本](specs/README.md)和[执行计划](plans/README.md)。已授权测试环境重置，使用初始化后的空库验收，不做历史数据兼容。G17/G20/G21 尚未关闭，当前能力见[矩阵](capabilities.md)。
 
 2026-10-27：`0.5.8.dev1` 工序 D 已完成并部署，关闭 G18；见[协作与调度验收](audits/2026-10-27-collaboration-hardening.md)。真实双后裔会议、兽道交接、独立调度和安全恢复均已核验。G17、G20、G21 保持工序 E，Composer 多模态门禁不随本轮打开。
 
@@ -33,7 +33,7 @@ Current work is not a pre-opened slice number. It is running shipped surfaces ag
 | Layer | Plan | Order |
 |---|---|---|
 | 0.5.x hardening | `0-5-x-hardening.md` | **中枢 → gene → 协作** |
-| Composer multimodal + rich text | `.omo/drafts/composer-multimodal.md` | Near-term; gated on the three layers above. **Not** Session engine v2 |
+| Composer multimodal + rich text | `docs/drafts/composer-multimodal.md` | Near-term; gated on the three layers above. **Not** Session engine v2 |
 
 Far queue: §5.4 / §7.
 
@@ -177,11 +177,11 @@ lock design → proposal (user opens 0.5.N) → plan → implement from main
 
 | Artifact | Role |
 |---|---|
-| `.omo/evidence/audit-product-design.md` | Functional design SoT |
-| `.omo/evidence/v5-rename-decisions.md` | Naming / abstraction SoT |
+| `docs/specs/audit-product-design.md` | Functional design SoT |
+| `docs/specs/v5-rename-decisions.md` | Naming / abstraction SoT |
 | `docs/roadmap.md` (this file) | Blueprint + program status |
 | `docs/terminology*.md` | Living names |
-| `.omo/plans/0-5-x-hardening.md` | Current program frame |
+| `docs/plans/0-5-x-hardening.md` | Current program frame |
 | `.omo/plans/archive/` | Finished waves (read-only) |
 | `docs/archive/` | Historical PRDs / 15d names / pre-v4 subsystems |
 
@@ -213,7 +213,7 @@ Honest remaining work is **hardening**, not “rebuild tenant tables”:
 
 ### 3.2 Live test environment
 
-Orbstack namespace `eyot` is the persistent human inspection environment. Every implementation wave that changes backend / portal / deploy **must** end with `scripts/deploy-to-orbstack.sh` (§6). See `.omo/evidence/orbstack-operations.md`.
+Orbstack namespace `eyot` is the persistent human inspection environment. Every implementation wave that changes backend / portal / deploy **must** end with `scripts/deploy-to-orbstack.sh` (§6). See [operations](operations/orbstack.md).
 
 ---
 
@@ -260,14 +260,14 @@ P0–P15 foundation, PRD-v1…v3.4.1, v4.0–v4.10, v5.0–v5.3. Plans: `.omo/pl
 | Slot | Spec | Notes |
 |---|---|---|
 | **0.5.x 固化** | `0-5-x-hardening.md` | 中枢 → gene → 协作. Version number opened by proposal |
-| Composer multimodal + rich text | `.omo/drafts/composer-multimodal.md` | Near-term; hard gate = row above stable. ≠ Session engine v2 |
+| Composer multimodal + rich text | `docs/drafts/composer-multimodal.md` | Near-term; hard gate = row above stable. ≠ Session engine v2 |
 
 ### 5.4 Near backlog (needs its own proposal)
 
 | Theme | Note |
 |---|---|
 | Capability hub assist / Gene LLM real | Not auto-in-scope for gene hardening |
-| Session engine v2 | `.omo/drafts/session-engine-v2.md` |
+| Session engine v2 | `docs/drafts/session-engine-v2.md` |
 | 外接后裔运行时 | Attach local/remote pi; no hot-swap; explicit directory grant |
 | Voice / channels / OTel / backup / S3 | Selective nodeskclaw parity |
 
@@ -281,7 +281,7 @@ P0–P15 foundation, PRD-v1…v3.4.1, v4.0–v4.10, v5.0–v5.3. Plans: `.omo/pl
 2. `bash scripts/deploy-to-orbstack.sh`.
 3. Verify pods Ready; smoke on the live cluster.
 4. Leave namespace `eyot` running.
-5. Record evidence under `.omo/evidence/` when material.
+5. Record persistent evidence under `docs/audits/`; `.omo/` is local working material only.
 
 Forbidden: “code done” without orbstack; ad-hoc live SQL as a fix; `kubectl delete namespace eyot`.
 
@@ -302,7 +302,7 @@ Forbidden: “code done” without orbstack; ad-hoc live SQL as a fix; `kubectl 
 
 ## 7. Long-term directions (not active waves)
 
-1. **Session engine v2** — lighter store; multimodal first-class; Tunnel-class transport. Draft: `.omo/drafts/session-engine-v2.md`. Do not mix with the gated Composer multimodal slice.
+1. **Session engine v2** — lighter store; multimodal first-class; Tunnel-class transport. Draft: `docs/drafts/session-engine-v2.md`. Do not mix with the gated Composer multimodal slice.
 2. **工单入口** — 用户分权：提交工单 → 星球中枢生成/部署生境网络 → 需求交给生境小脑 → 其它角色 harness 协同 loop engineering → 小脑回结论。可作远期主入口。见 `design.zh.md` §10.3。未锁 schema 前不开工。
 3. **外接后裔运行时** — bind an already-running local/remote runtime at 创生 / attach. Instance remains the only domain execution body. See `v5-rename-decisions.md` §7.2.
 4. **Selective nodeskclaw surface parity** — Voice, extra Knowledge scopes, multi-runtime, etc., only after the control plane is solid.

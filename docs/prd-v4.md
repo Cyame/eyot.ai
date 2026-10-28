@@ -1,10 +1,10 @@
 # PRD-v4 — Functional Closure (Index)
 
 > **Status**: Historical index. v4 functional closure **is done** (v4.0–v4.10 + v4.9.5 closeout).
-> **Design SoT**: `.omo/evidence/audit-product-design.md`
+> **Design SoT**: `docs/specs/audit-product-design.md`
 > **Executable plans**: `.omo/plans/v4-*.md` (archived with the wave)
 > **Prior PRDs**: `docs/archive/` (v1–v3.4.1)
-> **After v4**: v5 = 0.5.0–0.5.3 (delivered). **Current program = 0.5.x hardening** — `.omo/plans/0x-roadmap.md` + `0-5-x-hardening.md`
+> **After v4**: v5 = 0.5.0–0.5.3 (delivered). **Current program = 0.5.x hardening** — `docs/plans/0x-roadmap.md` + `0-5-x-hardening.md`
 
 This file is the **product index** for the v4 generation. Normative design lives in the audit pack. Do not duplicate full schema here.
 
@@ -12,7 +12,7 @@ Current direction and names: [`roadmap.md`](roadmap.md) · [`terminology.zh.md`]
 
 ## Locked product intents (D1–D16)
 
-See `.omo/evidence/audit-conclusions.md` §一. 缺陷评审决议见 `audit-v4-design-review.md` 附录 B；执行层交叉验证见附录 C + `.omo/evidence/v4-0-migration-spec.md`.
+See `docs/specs/audit-conclusions.md` §一. 缺陷评审决议见 `audit-v4-design-review.md` 附录 B；执行层交叉验证见附录 C + `docs/specs/v4-0-migration-spec.md`.
 
 ## Waves
 

@@ -1,7 +1,7 @@
 # Eyot API 架构约定
 
 > 活约定。资源标识符用英文（Organization / Namespace / Workspace / Entity / Instance）。界面中文名见 [`terminology.zh.md`](terminology.zh.md)。
-> 冲突时功能语义以 `.omo/evidence/audit-product-design.md` 为准；本文管 URL / 信封 / 分页 / 错误，不管产品名词。
+> 冲突时功能语义以 `docs/specs/audit-product-design.md` 为准；本文管 URL / 信封 / 分页 / 错误，不管产品名词。
 > 代码位置：`eyot-backend/app/` —— 路由 `app/api/`、中间件 `app/core/middleware/`、错误 `app/core/errors.py`、分页 `app/core/pagination.py`、OpenAPI `app/core/openapi.py`。
 > 调整约定时先改本文、再改代码。
 
