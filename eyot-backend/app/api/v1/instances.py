@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, status
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
@@ -43,12 +43,11 @@ from app.core.openapi import add_error_responses
 from app.core.overlay import resolve_instance_agent_config
 from app.core.pagination import OffsetPage, paginate_offset
 from app.core.permissions import require_workspace_permission
-from app.core.topology_cleanup import soft_delete_passages_touching
 from app.models.entity import Entity
 from app.models.inject_queue import InjectStatus
 from app.models.instance import Instance, InstanceStatus
 from app.models.loop_state import InstanceLoopState, LoopStatus
-from app.models.workspace import Membership, Workspace
+from app.models.workspace import Workspace
 from app.schemas.instance import (
     InstanceCreate,
     InstanceOut,
@@ -70,9 +69,6 @@ from app.services.deploy_service import (
 )
 from app.services.deploy_service import (
     scale_instance_runtime as svc_scale_instance_runtime,
-)
-from app.services.deploy_service import (
-    teardown_instance_namespace as svc_teardown_instance_namespace,
 )
 from app.services.instance_factory import create_introduced_instance
 from app.services.instance_restart import restart_instance_runtime
@@ -439,71 +435,19 @@ async def delete_instance(
     current_user: CurrentUserDep,
     x_organization_id: XOrgIdHeader = None,
 ) -> None:
-    """Soft-delete an instance.
+    """Revoke this body immediately; runtime removal has its own durable facts."""
+    from app.services.lifecycle import delete_tree, finish_revocation
 
-    If the instance is ``running``, it is stopped first (DB + best-effort K8s
-    scale-down). Portal should confirm before calling. Idempotent when already
-    ``deleting``.
-    """
     instance = await db.get(Instance, instance_id)
     if instance is None or instance.deleted_at is not None:
-        raise NotFoundError(
-            "instance.not_found",
-            "errors.instance.not_found",
-            f"Instance '{instance_id}' not found",
-        )
-
-    await require_workspace_permission(
-        db,
-        current_user.user_id,
-        instance.workspace_id,
-        "can_edit_workspace",
-        x_organization_id=x_organization_id,
-    )
-
-    if instance.status == InstanceStatus.deleting.value:
-        return
-
-    if instance.status == InstanceStatus.running.value:
-        instance.status = InstanceStatus.pending.value
-        await svc_scale_instance_runtime(instance_id, 0)
-
-    previous_status = instance.status
-    instance.status = InstanceStatus.deleting.value
-    await emit(
-        INSTANCE_DELETED,
-        actor_type="user",
-        actor_id=current_user.user_id,
-        resource_type="instance",
-        resource_id=instance.id,
-        payload={"previous_status": previous_status},
-        session=db,
-    )
-    mem_ids = (
-        await db.execute(
-            select(Membership.id).where(
-                Membership.instance_id == instance.id,
-                Membership.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    await db.execute(
-        update(Membership)
-        .where(
-            Membership.instance_id == instance.id,
-            Membership.deleted_at.is_(None),
-        )
-        .values(deleted_at=func.now())
-    )
-    await soft_delete_passages_touching(db, list(mem_ids))
-    instance.proxy_token = None
-    instance.soft_delete()
-    await db.commit()
-    from app.core.instance_identity import disconnect_instance
-
-    await disconnect_instance(instance_id)
-
-    await svc_teardown_instance_namespace(instance_id)
+        raise NotFoundError("instance.not_found", "errors.instance.not_found", "Instance not found")
+    await require_workspace_permission(db, current_user.user_id, instance.workspace_id,
+                                       "can_edit_workspace", x_organization_id=x_organization_id)
+    await emit(INSTANCE_DELETED, actor_type="user", actor_id=current_user.user_id,
+               resource_type="instance", resource_id=instance_id,
+               payload={"previous_status": instance.status}, session=db)
+    records = await delete_tree(db, "instance", instance_id, actor=current_user.user_id)
+    await finish_revocation(db, records)
 
 
 # ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@ Routes:
 from __future__ import annotations
 
 from fastapi import APIRouter, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
 from app.core.errors import ConflictError, NotFoundError
@@ -19,7 +19,6 @@ from app.core.openapi import add_error_responses
 from app.core.pagination import OffsetPage, paginate_offset
 from app.core.permissions import require_permission
 from app.core.tenant import get_default_namespace
-from app.models.composer_message import ComposerMessage
 from app.models.entity import Entity
 from app.models.organization import Namespace, Organization
 from app.models.workspace import Workspace
@@ -222,28 +221,12 @@ async def delete_namespace(
     db: DB,
     current_user: CurrentUserDep,
 ) -> None:
-    """Soft-delete a namespace. The seeded ``default`` namespace is protected."""
+    """Soft-delete the region and its private subtree; preserve stored bytes."""
+    from app.services.lifecycle import delete_tree, finish_revocation
+
     default_ns = await get_default_namespace(db)
     if namespace_id == default_ns.id:
-        raise ConflictError(
-            "namespace.cannot_delete_default",
-            "errors.namespace.cannot_delete_default",
-            "The default namespace cannot be deleted",
-        )
-    ns = await db.get(Namespace, namespace_id)
-    if ns is None or ns.deleted_at is not None:
-        raise NotFoundError(
-            "namespace.not_found",
-            "errors.namespace.not_found",
-            f"Namespace '{namespace_id}' not found",
-        )
-    ns.soft_delete()
-    await db.execute(
-        update(ComposerMessage)
-        .where(
-            ComposerMessage.namespace_id == namespace_id,
-            ComposerMessage.deleted_at.is_(None),
-        )
-        .values(deleted_at=func.now())
-    )
-    await db.commit()
+        raise ConflictError("namespace.cannot_delete_default", "errors.namespace.cannot_delete_default",
+                            "The default namespace cannot be deleted")
+    records = await delete_tree(db, "namespace", namespace_id, actor=current_user.user_id)
+    await finish_revocation(db, records)

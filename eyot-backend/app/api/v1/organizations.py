@@ -39,12 +39,7 @@ from app.core.permissions import (
 )
 from app.models.base_class import BaseClass
 from app.models.base_class_provider_default import BaseClassProviderDefault
-from app.models.entity import Entity
-from app.models.instance import Instance
-from app.models.junctions import EntityAiGene, EntityCapability
-from app.models.knowledge import KnowledgeDimension, KnowledgeEntry
-from app.models.namespace_contract import NamespaceContract, NamespaceContractGene
-from app.models.organization import Namespace, Organization
+from app.models.organization import Organization
 from app.models.organization_contract import (
     OrganizationContract,
     OrganizationContractGene,
@@ -52,7 +47,6 @@ from app.models.organization_contract import (
 from app.models.organization_provider import OrganizationProvider
 from app.models.user import User
 from app.models.user_gene import UserGene
-from app.models.workspace import Membership, Passage, Workspace
 from app.schemas.organization import (
     CatalogModelOut,
     CatalogModelsOut,
@@ -1247,211 +1241,13 @@ async def delete_organization(
     db: DB,
     current_user: CurrentUserDep,
 ) -> Response:
-    """Soft-delete an org and cascade through its tenant hierarchy (M6/M5).
+    """Soft-delete the tenant hierarchy and persist each runtime reclamation."""
+    from app.services.lifecycle import delete_tree, finish_revocation
 
-    Requires ``can_manage_organization`` (super-admin bypasses). All rows are
-    soft-deleted via ``BaseModel.soft_delete()`` — never ``db.delete()``.
-    Best-effort pod deletion is intentionally a no-op stub in this wave.
-    """
     org = await _get_org_for_user(db, current_user, org_id)
-    await require_permission(
-        db,
-        current_user.user_id,
-        "can_manage_organization",
-        organization_id=org.id,
-    )
-
-    contract_rows = (
-        await db.execute(
-            select(OrganizationContract).where(
-                OrganizationContract.organization_id == org.id,
-                OrganizationContract.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    contract_ids = [c.id for c in contract_rows]
-    if contract_ids:
-        genes = (
-            await db.execute(
-                select(OrganizationContractGene).where(
-                    OrganizationContractGene.contract_id.in_(contract_ids),
-                    OrganizationContractGene.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for gene in genes:
-            gene.soft_delete()
-
-    ns_rows = (
-        await db.execute(
-            select(Namespace).where(
-                Namespace.org_id == org.id,
-                Namespace.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    ns_ids = [ns.id for ns in ns_rows]
-
-    ns_contract_rows = []
-    ns_contract_ids: list[str] = []
-    if ns_ids:
-        ns_contract_rows = (
-            await db.execute(
-                select(NamespaceContract).where(
-                    NamespaceContract.namespace_id.in_(ns_ids),
-                    NamespaceContract.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        ns_contract_ids = [c.id for c in ns_contract_rows]
-    if ns_contract_ids:
-        ns_genes = (
-            await db.execute(
-                select(NamespaceContractGene).where(
-                    NamespaceContractGene.contract_id.in_(ns_contract_ids),
-                    NamespaceContractGene.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for gene in ns_genes:
-            gene.soft_delete()
-
-    ws_rows = []
-    ws_ids: list[str] = []
-    if ns_ids:
-        ws_rows = (
-            await db.execute(
-                select(Workspace).where(
-                    Workspace.namespace_id.in_(ns_ids),
-                    Workspace.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        ws_ids = [ws.id for ws in ws_rows]
-
-    entity_rows = []
-    entity_ids: list[str] = []
-    if ns_ids:
-        entity_rows = (
-            await db.execute(
-                select(Entity).where(
-                    Entity.namespace_id.in_(ns_ids),
-                    Entity.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        entity_ids = [e.id for e in entity_rows]
-    if entity_ids:
-        caps = (
-            await db.execute(
-                select(EntityCapability).where(
-                    EntityCapability.entity_id.in_(entity_ids),
-                    EntityCapability.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for cap in caps:
-            cap.soft_delete()
-        ai_genes = (
-            await db.execute(
-                select(EntityAiGene).where(
-                    EntityAiGene.entity_id.in_(entity_ids),
-                    EntityAiGene.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for link in ai_genes:
-            link.soft_delete()
-
-    if ws_ids:
-        memberships = (
-            await db.execute(
-                select(Membership).where(
-                    Membership.workspace_id.in_(ws_ids),
-                    Membership.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for mem in memberships:
-            mem.soft_delete()
-        passages = (
-            await db.execute(
-                select(Passage).where(
-                    Passage.workspace_id.in_(ws_ids),
-                    Passage.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for passage in passages:
-            passage.soft_delete()
-        instances = (
-            await db.execute(
-                select(Instance).where(
-                    Instance.workspace_id.in_(ws_ids),
-                    Instance.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for inst in instances:
-            inst.soft_delete()
-
-    providers = (
-        await db.execute(
-            select(OrganizationProvider).where(
-                OrganizationProvider.organization_id == org.id,
-                OrganizationProvider.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    provider_ids = [p.id for p in providers]
-    if provider_ids:
-        provider_defaults = (
-            await db.execute(
-                select(BaseClassProviderDefault).where(
-                    BaseClassProviderDefault.provider_id.in_(provider_ids),
-                    BaseClassProviderDefault.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for row in provider_defaults:
-            row.soft_delete()
-    for provider in providers:
-        provider.soft_delete()
-
-    knowledge_entries = (
-        await db.execute(
-            select(KnowledgeEntry).where(
-                KnowledgeEntry.organization_id == org.id,
-                KnowledgeEntry.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    for row in knowledge_entries:
-        row.soft_delete()
-    knowledge_dimensions = (
-        await db.execute(
-            select(KnowledgeDimension).where(
-                KnowledgeDimension.organization_id == org.id,
-                KnowledgeDimension.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    for row in knowledge_dimensions:
-        row.soft_delete()
-
-    for ws in ws_rows:
-        ws.soft_delete()
-    for entity in entity_rows:
-        entity.soft_delete()
-    for ns in ns_rows:
-        ns.soft_delete()
-    for ns_contract in ns_contract_rows:
-        ns_contract.soft_delete()
-    for contract in contract_rows:
-        contract.soft_delete()
-
-    org.soft_delete()
-    await db.commit()
+    await require_permission(db, current_user.user_id, "can_manage_organization", organization_id=org.id)
+    records = await delete_tree(db, "organization", org.id, actor=current_user.user_id)
+    await finish_revocation(db, records)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

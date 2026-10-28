@@ -15,7 +15,7 @@ Routes (all require authentication):
 from __future__ import annotations
 
 from fastapi import APIRouter, Query, status
-from sqlalchemy import func, select, update
+from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUserDep, XOrgIdHeader
 from app.core.errors import ConflictError, NotFoundError
@@ -213,111 +213,11 @@ async def delete_workspace(
     db: DB,
     current_user: CurrentUserDep,
 ) -> None:
-    """Soft-delete a workspace and cascade to instances / memberships / hub.
+    """Atomically revoke and soft-delete the habitat; reclaim runtimes durably."""
+    from app.services.lifecycle import delete_tree, finish_revocation
 
-    PRD-v3.4: 迷失者 lifecycle ≤ workspace. Does not touch Entity or 契印.
-    """
-    from app.models.central_hub import (
-        CentralHub,
-        CerebellumAgent,
-        Vault,
-        VaultEntry,
-    )
-    from app.models.instance import Instance
-    from app.models.workspace import Passage
-
-    workspace = await db.get(Workspace, workspace_id)
-    if workspace is None or workspace.deleted_at is not None:
-        raise NotFoundError(
-            "workspace.not_found",
-            "errors.workspace.not_found",
-            f"Workspace '{workspace_id}' not found",
-        )
-
-    # Soft-delete instances (K8s teardown best-effort left to instance delete path).
-    inst_rows = (
-        await db.execute(
-            select(Instance).where(
-                Instance.workspace_id == workspace_id,
-                Instance.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    for inst in inst_rows:
-        inst.soft_delete()
-
-    await db.execute(
-        update(Membership)
-        .where(
-            Membership.workspace_id == workspace_id,
-            Membership.deleted_at.is_(None),
-        )
-        .values(deleted_at=func.now())
-    )
-    await db.execute(
-        update(Passage)
-        .where(
-            Passage.workspace_id == workspace_id,
-            Passage.deleted_at.is_(None),
-        )
-        .values(deleted_at=func.now(), is_active=False)
-    )
-
-    hubs = (
-        await db.execute(
-            select(CentralHub).where(
-                CentralHub.workspace_id == workspace_id,
-                CentralHub.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    for hub in hubs:
-        agents = (
-            await db.execute(
-                select(CerebellumAgent).where(
-                    CerebellumAgent.central_hub_id == hub.id,
-                    CerebellumAgent.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for agent in agents:
-            agent.soft_delete()
-        hub.soft_delete()
-
-    vaults = (
-        await db.execute(
-            select(Vault).where(
-                Vault.workspace_id == workspace_id,
-                Vault.deleted_at.is_(None),
-            )
-        )
-    ).scalars().all()
-    for vault in vaults:
-        entries = (
-            await db.execute(
-                select(VaultEntry).where(
-                    VaultEntry.vault_id == vault.id,
-                    VaultEntry.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-        for entry in entries:
-            entry.soft_delete()
-        vault.soft_delete()
-
-    from app.models.composer_message import ComposerMessage
-
-    await db.execute(
-        update(ComposerMessage)
-        .where(
-            ComposerMessage.workspace_id == workspace_id,
-            ComposerMessage.deleted_at.is_(None),
-        )
-        .values(deleted_at=func.now())
-    )
-
-    workspace.soft_delete()
-    await db.commit()
+    records = await delete_tree(db, "workspace", workspace_id, actor=current_user.user_id)
+    await finish_revocation(db, records)
 
 
 @router.post(

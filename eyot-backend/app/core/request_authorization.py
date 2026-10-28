@@ -100,6 +100,7 @@ async def authorize_request(request: Request, db: AsyncSession, user: CurrentUse
                            workspace_id=body.get("workspace_id"), current_org_id=inferred_org)
     params = dict(request.path_params)
     scopes: list[tuple[ResourceScope, str]] = []
+    references: list[tuple[str, str]] = []
 
     async def add(kind: str, identifier) -> None:
         if isinstance(identifier, str) and identifier:
@@ -115,6 +116,7 @@ async def authorize_request(request: Request, db: AsyncSession, user: CurrentUse
 
                 await protect_reference(db, kind, identifier)
             scopes.append((scope, kind))
+            references.append((kind, identifier))
 
     special_ids = {
         "gene_id": "ai_gene" if module == "ai_genes" else None,
@@ -231,6 +233,21 @@ async def authorize_request(request: Request, db: AsyncSession, user: CurrentUse
                     "Set X-Organization-Id to select an organization",
                     status_code=400,
                 )
+
+    if primary and request.method in {"POST", "PATCH", "PUT", "DELETE"} and primary.organization_id:
+        from app.services.lifecycle import mutation_mutex
+
+        await mutation_mutex(db, primary.organization_id)
+        # A delete may have committed while this request was waiting. Recheck
+        # real rows and permissions, rather than retaining the pre-lock cache.
+        await db.flush()
+        db.expire_all()
+        await load_resource_scope(db, "organization", primary.organization_id)
+        original_references = references.copy()
+        references.clear()
+        scopes.clear()
+        for kind, identifier in original_references:
+            await add(kind, identifier)
 
     if primary:
         for scope, _ in scopes:

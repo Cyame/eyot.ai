@@ -88,6 +88,13 @@ async def create_introduced_instance(
     ``None`` or ``{"missing": [...]}`` and must be attached to the response
     by the caller (``InstanceOutWithToken.knowledge_consistency_warning``).
     """
+    from app.core.resource_scope import load_resource_scope
+    from app.services.lifecycle import mutation_mutex
+
+    scope = await load_resource_scope(db, "workspace", workspace_id)
+    await mutation_mutex(db, scope.organization_id)
+    await db.flush()
+    db.expire_all()
     workspace = await db.get(Workspace, workspace_id)
     if workspace is None or workspace.deleted_at is not None:
         raise NotFoundError(

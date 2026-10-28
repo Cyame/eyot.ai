@@ -534,7 +534,9 @@ async def delete_entity(
             details={"instance_ids": ids, "count": len(ids)},
         )
 
-    entity.soft_delete()
-    await db.commit()
+    from app.services.lifecycle import delete_tree, finish_revocation
+
+    records = await delete_tree(db, "entity", entity_id, actor=current_user.user_id)
+    await finish_revocation(db, records)
 
     await registry.reload(db)

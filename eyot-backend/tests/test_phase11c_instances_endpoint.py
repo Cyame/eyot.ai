@@ -14,9 +14,8 @@ Three endpoint tests cover the wiring changes in
    (``creating``/``restarting`` → ``deploying``) instead of returning
    503.
 
-3. ``test_delete_calls_k8s_delete_namespace`` — ``DELETE /instances/{id}``
-   performs a best-effort K8s ``delete_namespace`` on the
-   ``eyot-default-{workspace_path}`` namespace, with mocked clients.
+3. ``test_delete_records_cleanup_and_retains_namespace`` — deletion records
+   durable cleanup intent and revokes identity before asynchronous reclamation.
 
 The test app is a minimal FastAPI instance that mounts only the
 ``auth`` and ``instances`` routers, sharing the per-test cloned
@@ -245,7 +244,7 @@ async def test_deploy_local_mode_falls_back_to_db_transition(
 
 
 @pytest.mark.asyncio
-async def test_delete_calls_k8s_delete_namespace(
+async def test_delete_records_cleanup_and_retains_namespace(
     instances_app: FastAPI,
     session: AsyncSession,
     instance_factory,
@@ -303,7 +302,15 @@ async def test_delete_calls_k8s_delete_namespace(
         )
 
     assert resp.status_code == 204, resp.text
-    fake_k8s_client.core.delete_namespace.assert_awaited_once()
-    call_args = fake_k8s_client.core.delete_namespace.call_args
-    expected_ns = f"eyot-inst-{instance.id.replace('-', '').lower()[:20]}"
-    assert call_args.args[0] == expected_ns
+    fake_k8s_client.core.delete_namespace.assert_not_awaited()
+    from sqlalchemy import select
+
+    from app.models.lifecycle import RuntimeCleanup
+
+    instance_id = instance.id
+    session.expire_all()
+    cleanup = await session.scalar(select(RuntimeCleanup).where(RuntimeCleanup.instance_id == instance_id))
+    assert cleanup.status == "pending"
+    assert cleanup.stopped_confirmed is False
+    assert cleanup.requested_by == user_id
+    assert "pvc" in cleanup.retained

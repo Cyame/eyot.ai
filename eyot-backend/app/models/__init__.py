@@ -17,6 +17,7 @@ import app.models.instance  # noqa: E402, F401
 import app.models.instance_provider_config  # noqa: E402, F401
 import app.models.junctions  # noqa: E402, F401
 import app.models.knowledge  # noqa: E402, F401
+import app.models.lifecycle  # noqa: E402, F401
 import app.models.loop_state  # noqa: E402, F401
 import app.models.meeting  # noqa: E402, F401
 import app.models.memory  # noqa: E402, F401
