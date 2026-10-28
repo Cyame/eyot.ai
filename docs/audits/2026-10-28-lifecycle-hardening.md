@@ -42,7 +42,7 @@ Portal lint、类型、生产构建及329项全量测试通过。入口主JS 138
 
 后端全量首跑1278通过/7失败/1既有跳过；两项旧重启测试缺少K8s缩容模拟，五项旧本地状态机测试受显式kubeconfig影响。修正夹具后对应实例操作9项、本地状态机10项通过；未将首跑失败改写成单次全绿。[验证明细](2026-10-28-validation.json)分别记录首跑与复测。后端应用Ruff、Portal lint/类型/329项/构建、Host构建/39项及真实pi/K8s和浏览器验证均通过。
 
-代码已按原子单元提交、FF main，未push；部署代码提交为`5002e36`。orbstack的backend/portal/postgres持续Ready，迁移头`14617ece75c2`。Pod内248个Python源码/迁移文件逐文件匹配本地，88个Portal静态文件逐文件匹配最终镜像；[部署指纹](2026-10-28-deployment.json)记录实际镜像、Pod UID和摘要。实际NodePort30174的HTTP及Chromium登录页通过。原公司context保持原值，使用独立orbstack kubeconfig执行。
+代码已按原子单元提交、FF main，未push；部署代码提交为`5002e36`。orbstack的backend/portal/postgres持续Ready，迁移头`14617ece75c2`。Pod内248个Python源码/迁移文件逐文件匹配本地，88个Portal静态文件逐文件匹配最终镜像；[部署指纹](2026-10-28-deployment.json)记录实际镜像、Pod UID和摘要。实际NodePort30174的HTTP及Chromium登录页通过。Eyot操作使用独立orbstack kubeconfig执行；最终默认配置的当前context为orbstack，未对公司集群执行Eyot操作。
 
 关闭G17；G20按用户修订的规范持久化、能力矩阵及本地核验范围关闭，不声称有远端CI阻断；G21关闭。Composer多模态、第二种生产runtime及其它显式延期仍由独立proposal打开。
 

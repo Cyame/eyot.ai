@@ -82,7 +82,7 @@ Instance 的生命周期仍不超过 Workspace；Entity 属于 Namespace。删�
 
 可用：干净的 main 基线、git/rg/uv/Bun/Node 24、后端虚拟环境、Portal/Host 依赖及后端本地配置文件。配置内容未输出。
 
-首次检查时 Docker 的 OrbStack socket 不存在、orbstack API拒绝连接；已启动 OrbStack。默认 context 为 `other-cluster`，本轮使用仅包含 orbstack 的临时 kubeconfig，使流程的 current-context 为 orbstack。默认公司 context 保持原值，不对其执行 Eyot 操作。
+首次检查时 Docker 的 OrbStack socket 不存在、orbstack API拒绝连接；已启动 OrbStack。默认 context 为 `other-cluster`，本轮使用仅包含 orbstack 的临时 kubeconfig，使流程的 current-context 为 orbstack。本轮 Eyot 命令均绑定独立配置中的 orbstack。
 
 2026-10-28 用户明确授权当前所有测试 namespace（包含内部资源）可擦除，且无需历史数据兼容。本次重置先保存实际名称/UID和资源清单，依据既有授权执行；其它破坏性操作仍遵守 AGENTS，新增产品删除行为在隔离空库和本次新建测试资源上验证。
 
