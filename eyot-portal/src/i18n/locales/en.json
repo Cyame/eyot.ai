@@ -31,7 +31,8 @@
     "superAdmin": "System admin",
     "operator": "Operator",
     "member": "Member",
-    "none": "None"
+    "none": "None",
+    "refresh": "Refresh"
   },
   "nav": {
     "organization": "Continent",
@@ -1146,6 +1147,15 @@
       "input_not_applied": "Actual input application was not confirmed.",
       "target_invalid": "The target is inconsistent or outside this workspace’s Namespace.",
       "action_invalid": "Invalid collaboration action. Check target, delivery mode and content."
+    },
+    "cleanup": {
+      "ownership_conflict": "Resource ownership conflicts with this cleanup.",
+      "uid_changed": "A recorded resource was replaced. Cleanup is blocked.",
+      "unplanned_resource": "An unrecorded resource needs review.",
+      "k8s_unavailable": "Kubernetes could not confirm cleanup. Retry after connectivity is restored.",
+      "stop_unconfirmed": "Runtime stop could not be confirmed before the deadline.",
+      "scan_failed": "The runtime inventory scan failed.",
+      "required": "Complete runtime cleanup before deploying again."
     }
   },
   "onboarding": {
@@ -1857,6 +1867,37 @@
         "task_still_active": "The previous task may still be executing and cannot be rerun yet.",
         "review_not_ready": "Only ended, successful results can be accepted."
       }
+    }
+  },
+  "lifecycle": {
+    "title": "Runtime cleanup",
+    "policy": "Deletion revokes access immediately. Runtime removal is tracked separately and retains storage.",
+    "empty": "No cleanup requests.",
+    "attempt": "Attempt {{count}}",
+    "stopped": "Runtime stop confirmed",
+    "unconfirmed": "Runtime stop not confirmed",
+    "retry": "Retry the recorded cleanup",
+    "resources": "Recorded resources",
+    "retained": "Namespace, PVC, shared files and private work files are retained.",
+    "awaitingInventory": "Resource ownership has not been recorded yet.",
+    "keep": "Retained",
+    "orphans": "Runtime observations",
+    "orphanPolicy": "Platform inventory only. Scanning does not delete resources. Each result includes its observation time.",
+    "scan": "Scan now",
+    "noFindings": "No saved unresolved observations.",
+    "status": {
+      "pending": "Pending",
+      "running": "Removing runtime resources",
+      "failed": "Cleanup failed",
+      "blocked": "Cleanup blocked",
+      "completed": "Cleanup completed"
+    },
+    "classification": {
+      "ownership_conflict": "Ownership conflict",
+      "missing_identity": "No database identity",
+      "deleted_without_cleanup": "Deleted without cleanup request",
+      "retained_storage": "Retained storage",
+      "unexpected_runtime": "Unexpected runtime after cleanup"
     }
   }
 }

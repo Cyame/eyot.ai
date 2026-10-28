@@ -2,6 +2,7 @@ import { AlertCircle, KeyRound, LoaderCircle, User } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import RuntimeCleanupPanel from '@/components/RuntimeCleanupPanel';
 import {
   type AccountProfile,
   changeAccountPassword,
@@ -293,6 +294,7 @@ export default function AccountPage() {
           ) : null}
         </section>
       ) : null}
+      <RuntimeCleanupPanel isAdmin={profile?.is_super_admin === true} />
     </section>
   );
 }

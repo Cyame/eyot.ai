@@ -29,7 +29,7 @@ import {
   transmuteEntity,
 } from '@/lib/api/entities';
 import { deleteInstanceById, restartInstance, stopInstance } from '@/lib/api/instances';
-import { distillEntity, listInstancesForEntity } from '@/lib/api/learning';
+import { distillEntity, listInstancesForEntity, reapInstance } from '@/lib/api/learning';
 import { resolveError } from '@/lib/apiError';
 import type {
   AvatarDisplayStatus,
@@ -262,7 +262,6 @@ export default function EntityDetailModal({ onClose }: EntityDetailModalProps) {
       );
       if (!ok) return;
       try {
-        const { reapInstance } = await import('@/lib/api/learning');
         await reapInstance(inst.id, null);
         setToast({ kind: 'success', message: t('entityModal.instancesTab.reapSuccess') });
         void loadInstances(inst.entity_id);

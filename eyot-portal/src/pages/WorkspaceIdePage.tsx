@@ -22,7 +22,7 @@ import IntroduceInstanceModal from '@/components/IntroduceInstanceModal';
 import MeetingPanel from '@/components/MeetingPanel';
 import { ModelInputCombobox } from '@/components/ModelInputCombobox';
 import SchedulesPanel from '@/components/SchedulesPanel';
-import { api } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
 import {
   archiveFornixFile,
   createFornixFile,
@@ -97,6 +97,15 @@ function deriveHealth(liveStatus: readonly LiveStatusItem[]): string {
   return 'healthy';
 }
 
+async function optionalResource<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export default function WorkspaceIdePage() {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
@@ -149,9 +158,9 @@ export default function WorkspaceIdePage() {
           ),
           api<OffsetPage<Instance>>(`/instances?workspace_id=${encodeURIComponent(id)}`),
           api<OffsetPage<Entity>>('/entities?limit=200&is_cerebellum=false'),
-          api<CentralHub>(`/central-hubs/${encodeURIComponent(id)}`).catch(() => null),
-          fetchWorkspaceCerebellum(id).catch(() => null),
-          fetchCerebellumDefaults().catch(() => null),
+          optionalResource(api<CentralHub>(`/central-hubs/${encodeURIComponent(id)}`)),
+          optionalResource(fetchWorkspaceCerebellum(id)),
+          optionalResource(fetchCerebellumDefaults()),
         ]);
       setWorkspace(ws);
       setMemberships(membershipPage.items);
@@ -256,14 +265,14 @@ export default function WorkspaceIdePage() {
             </div>
           ) : null}
 
-          {isLoading && activeTab !== 'topology' ? (
+          {isLoading ? (
             <div className="flex h-full items-center justify-center gap-3 text-sm text-muted">
               <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
               {t('common.loading')}
             </div>
           ) : null}
 
-          {activeTab === 'topology' ? (
+          {!isLoading && errorMessage === null && activeTab === 'topology' ? (
             <div className="flex h-full flex-col">
               <div className="flex shrink-0 justify-end border-b border-line bg-surface px-3 py-2">
                 <button
@@ -290,7 +299,7 @@ export default function WorkspaceIdePage() {
             </div>
           ) : null}
 
-          {!isLoading && activeTab === 'memberships' ? (
+          {!isLoading && errorMessage === null && activeTab === 'memberships' ? (
             <PanelList
               emptyTitle={t('workspace.emptyMembershipsTitle')}
               emptyDetail={t('workspace.emptyMembershipsDetail')}
@@ -313,7 +322,7 @@ export default function WorkspaceIdePage() {
             />
           ) : null}
 
-          {!isLoading && activeTab === 'instances' ? (
+          {!isLoading && errorMessage === null && activeTab === 'instances' ? (
             <InstancesPanel
               instances={instances}
               entities={entities}
@@ -328,9 +337,11 @@ export default function WorkspaceIdePage() {
             />
           ) : null}
 
-          {!isLoading && activeTab === 'meetings' ? <MeetingPanel workspaceId={id} /> : null}
+          {!isLoading && errorMessage === null && activeTab === 'meetings' ? (
+            <MeetingPanel workspaceId={id} />
+          ) : null}
 
-          {!isLoading && activeTab === 'brain' ? (
+          {!isLoading && errorMessage === null && activeTab === 'brain' ? (
             <div className="flex h-full flex-col">
               <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface-muted px-4 py-2">
                 {(['fornix', 'vault', 'frontal', 'brainstem', 'cerebellum'] as const).map(
@@ -402,7 +413,7 @@ export default function WorkspaceIdePage() {
   );
 }
 
-function BrainRegionPanel({
+export function BrainRegionPanel({
   workspaceId,
   title,
   empty,
@@ -414,10 +425,12 @@ function BrainRegionPanel({
   const { t } = useTranslation();
   const [items, setItems] = useState<readonly { id: string; label: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError(null);
     const path = `/central-hubs/${encodeURIComponent(workspaceId)}/frontal-lobe/kanbans`;
     void api<unknown>(path)
       .then((res) => {
@@ -436,8 +449,8 @@ function BrainRegionPanel({
           })),
         );
       })
-      .catch(() => {
-        if (!cancelled) setItems([]);
+      .catch((err) => {
+        if (!cancelled) setError(resolveError(t, err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -445,7 +458,7 @@ function BrainRegionPanel({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [workspaceId, t]);
 
   return (
     <div className="space-y-4">
@@ -455,6 +468,10 @@ function BrainRegionPanel({
           <p className="mt-3 flex items-center gap-2 text-sm text-muted">
             <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
             {t('common.loading')}
+          </p>
+        ) : error !== null ? (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error}
           </p>
         ) : items.length === 0 ? (
           <p className="mt-3 text-sm text-muted">{empty}</p>
@@ -1105,8 +1122,8 @@ function CerebellumPanel({
   useEffect(() => {
     listOrganizationProviders(true)
       .then(setProviders)
-      .catch(() => setProviders([]));
-  }, []);
+      .catch((err) => setError(resolveError(t, err)));
+  }, [t]);
 
   useEffect(() => {
     setProviderId(cerebellum?.provider_id ?? '');

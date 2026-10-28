@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AppShell from '@/components/AppShell';
@@ -71,6 +71,20 @@ beforeEach(() => {
 });
 
 describe('AppShell sidebar sections', () => {
+  it('shows a failed profile hydration and retries it without hiding the route', async () => {
+    useSessionStore.setState({ user: null });
+    let profileCalls = 0;
+    mockedApi.mockImplementation(async (path) => {
+      if (path === '/auth/me' && profileCalls++ === 0) throw new Error('Profile unavailable');
+      return ME_PAYLOAD;
+    });
+    renderShell('/orgs/org-1');
+    expect(await screen.findByText('Profile unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Dashboard destination')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText('Profile unavailable')).not.toBeInTheDocument());
+    expect(mockedApi).toHaveBeenCalledWith('/auth/me', { cache: 'reload' });
+  });
   it('renders the World section when an org context is active', () => {
     useSessionStore.setState({ currentOrgId: 'org-1' });
     renderShell('/orgs/org-1');

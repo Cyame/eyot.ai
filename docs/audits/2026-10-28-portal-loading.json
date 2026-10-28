@@ -1,0 +1,86 @@
+{
+  "source_commit": "d2d6b4d28ef84bd586b47aaa367f207dc9d47de8",
+  "baseline_commit": "5304459",
+  "measurements": [
+    {
+      "port": 5189,
+      "scripts": [
+        {
+          "name": "index-DbXDgGws.js",
+          "bytes": 1387907
+        }
+      ],
+      "total_js_bytes": 1387907
+    },
+    {
+      "port": 5190,
+      "scripts": [
+        {
+          "name": "index-BjGmIhO0.js",
+          "bytes": 287994
+        },
+        {
+          "name": "jsx-runtime-VmqlmEaM.js",
+          "bytes": 13992
+        },
+        {
+          "name": "api-BdCLtcCc.js",
+          "bytes": 4698
+        },
+        {
+          "name": "i18n-Csuc8WAv.js",
+          "bytes": 169021
+        },
+        {
+          "name": "LoginPage-BQzEXewV.js",
+          "bytes": 5903
+        },
+        {
+          "name": "createLucideIcon-Dk6lAeJh.js",
+          "bytes": 1385
+        },
+        {
+          "name": "ThemeToggle-CfZMc-yO.js",
+          "bytes": 4545
+        },
+        {
+          "name": "check-CghYmMGK.js",
+          "bytes": 124
+        },
+        {
+          "name": "circle-alert-gAtpntHl.js",
+          "bytes": 250
+        },
+        {
+          "name": "utils-BtRqtsxU.js",
+          "bytes": 27254
+        },
+        {
+          "name": "apiError-CyBNjlU-.js",
+          "bytes": 384
+        },
+        {
+          "name": "user-plus-C-rATjXi.js",
+          "bytes": 310
+        },
+        {
+          "name": "BrandMark-BOhaObBm.js",
+          "bytes": 1023
+        }
+      ],
+      "total_js_bytes": 516883
+    }
+  ],
+  "login_reduction_percent": 63,
+  "checks": [
+    "cold_login_defers_ide_and_management",
+    "own_cleanup_receipt_after_org_deletion",
+    "empty_ide_usable",
+    "legacy_workspace_redirect",
+    "management_route_loads_on_open",
+    "missing_workspace_has_error",
+    "network_failure_has_error",
+    "cross_org_permission_denied",
+    "no_uncaught_exceptions"
+  ]
+}

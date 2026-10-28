@@ -1,32 +1,51 @@
 import type { ReactNode } from 'react';
-import { useEffect } from 'react';
+import { type ComponentType, lazy, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, useNavigate, useParams } from 'react-router';
-import AppShell from '@/components/AppShell';
 import { api } from '@/lib/api';
 import { fetchWorkspace } from '@/lib/api/workspaces';
 import type { Namespace } from '@/lib/types';
-import AccountPage from '@/pages/AccountPage';
-import BaseClassDetailPage from '@/pages/BaseClassDetailPage';
-import BaseClassesPage from '@/pages/BaseClassesPage';
-import CapabilitiesPage from '@/pages/CapabilitiesPage';
-import DashboardPage from '@/pages/DashboardPage';
-import DebugPage from '@/pages/DebugPage';
-import ForbiddenPage from '@/pages/ForbiddenPage';
-import GenesPage from '@/pages/GenesPage';
-import KnowledgePage from '@/pages/KnowledgePage';
-import LoginPage from '@/pages/LoginPage';
-import NamespaceContractsPage from '@/pages/NamespaceContractsPage';
-import NamespaceEntitiesPage from '@/pages/NamespaceEntitiesPage';
-import NamespaceInstancesPage from '@/pages/NamespaceInstancesPage';
-import NamespaceOverviewPage from '@/pages/NamespaceOverviewPage';
-import NamespacesListPage from '@/pages/NamespacesListPage';
-import NamespaceWorkspacesPage from '@/pages/NamespaceWorkspacesPage';
-import OrgPickerPage from '@/pages/OrgPickerPage';
-import WorkspaceIdePage from '@/pages/WorkspaceIdePage';
-import WorldMembersPage from '@/pages/WorldMembersPage';
-import WorldSettingsPage from '@/pages/WorldSettingsPage';
 import { useSessionStore } from '@/stores/session';
+
+function routePage(load: () => Promise<{ default: ComponentType }>) {
+  const Page = lazy(load);
+  return function DeferredPage() {
+    const { t } = useTranslation();
+    return (
+      <Suspense
+        fallback={
+          <p role="status" className="p-8 text-sm text-muted">
+            {t('common.loading')}
+          </p>
+        }
+      >
+        <Page />
+      </Suspense>
+    );
+  };
+}
+
+const AppShell = routePage(() => import('@/components/AppShell'));
+const AccountPage = routePage(() => import('@/pages/AccountPage'));
+const BaseClassDetailPage = routePage(() => import('@/pages/BaseClassDetailPage'));
+const BaseClassesPage = routePage(() => import('@/pages/BaseClassesPage'));
+const CapabilitiesPage = routePage(() => import('@/pages/CapabilitiesPage'));
+const DashboardPage = routePage(() => import('@/pages/DashboardPage'));
+const DebugPage = routePage(() => import('@/pages/DebugPage'));
+const ForbiddenPage = routePage(() => import('@/pages/ForbiddenPage'));
+const GenesPage = routePage(() => import('@/pages/GenesPage'));
+const KnowledgePage = routePage(() => import('@/pages/KnowledgePage'));
+const LoginPage = routePage(() => import('@/pages/LoginPage'));
+const NamespaceContractsPage = routePage(() => import('@/pages/NamespaceContractsPage'));
+const NamespaceEntitiesPage = routePage(() => import('@/pages/NamespaceEntitiesPage'));
+const NamespaceInstancesPage = routePage(() => import('@/pages/NamespaceInstancesPage'));
+const NamespaceOverviewPage = routePage(() => import('@/pages/NamespaceOverviewPage'));
+const NamespacesListPage = routePage(() => import('@/pages/NamespacesListPage'));
+const NamespaceWorkspacesPage = routePage(() => import('@/pages/NamespaceWorkspacesPage'));
+const OrgPickerPage = routePage(() => import('@/pages/OrgPickerPage'));
+const WorkspaceIdePage = routePage(() => import('@/pages/WorkspaceIdePage'));
+const WorldMembersPage = routePage(() => import('@/pages/WorldMembersPage'));
+const WorldSettingsPage = routePage(() => import('@/pages/WorldSettingsPage'));
 
 function RootRedirect() {
   const token = useSessionStore((state) => state.token);

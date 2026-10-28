@@ -18,7 +18,7 @@ import {
   Users,
   Workflow,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation, useParams } from 'react-router';
 import BrandMark from '@/components/BrandMark';
@@ -29,6 +29,7 @@ import OrgSwitcher from '@/components/OrgSwitcher';
 import StatusBar from '@/components/StatusBar';
 import ThemeToggle from '@/components/ThemeToggle';
 import { api } from '@/lib/api';
+import { resolveError } from '@/lib/apiError';
 import type { AuthUserPayload } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { APP_VERSION } from '@/lib/version';
@@ -128,13 +129,16 @@ export default function AppShell() {
   const activeTabByWorkspace = useWorkspaceCanvasStore((state) => state.activeTabByWorkspace);
   const setCanvasTab = useWorkspaceCanvasStore((state) => state.setActiveTab);
 
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const activeWorkspaceId = workspaceIdFromPath(location.pathname);
 
   useEffect(() => {
     if (token === null) return;
     if (user?.username && user.user_id && user.identity !== undefined) return;
     let cancelled = false;
-    void api<AuthUserPayload>('/auth/me')
+    setProfileError(null);
+    void api<AuthUserPayload>('/auth/me', { cache: profileAttempt > 0 ? 'reload' : 'default' })
       .then((me) => {
         if (cancelled) return;
         setToken(token, {
@@ -149,13 +153,13 @@ export default function AppShell() {
           token,
         });
       })
-      .catch(() => {
-        /* keep token; profile hydrate is best-effort */
+      .catch((error) => {
+        if (!cancelled) setProfileError(resolveError(t, error));
       });
     return () => {
       cancelled = true;
     };
-  }, [token, user?.username, user?.user_id, user?.identity, setToken]);
+  }, [token, user?.username, user?.user_id, user?.identity, setToken, t, profileAttempt]);
 
   // B1 stale-state guard: entering /orgs/:orgId must sync currentOrgId BEFORE
   // children's data effects run. useLayoutEffect completes before the passive
@@ -529,6 +533,17 @@ export default function AppShell() {
         </nav>
 
         <main className="min-h-0 flex-1 overflow-y-auto">
+          {profileError ? (
+            <div
+              role="alert"
+              className="m-4 rounded-lg border border-danger/30 p-3 text-sm text-danger"
+            >
+              <p>{profileError}</p>
+              <button type="button" onClick={() => setProfileAttempt((value) => value + 1)}>
+                {t('common.retry')}
+              </button>
+            </div>
+          ) : null}
           <Outlet />
         </main>
       </div>

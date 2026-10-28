@@ -35,6 +35,7 @@ import type {
   TopologyNode,
 } from '@/lib/types';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
+import { useDeployProgressStore } from '@/stores/deployProgressStore';
 import { useSelectedStore } from '@/stores/selected';
 import { useSessionStore } from '@/stores/session';
 import { useTabStore } from '@/stores/tabStore';
@@ -518,7 +519,6 @@ export default function TopologyPage({
           `/instances/${encodeURIComponent(node.instanceId)}/deploy`,
           { method: 'POST' },
         );
-        const { useDeployProgressStore } = await import('@/stores/deployProgressStore');
         useDeployProgressStore.getState().start({
           recordId: record.id,
           instanceId: record.instance_id,

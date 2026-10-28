@@ -31,7 +31,8 @@
     "superAdmin": "超管",
     "operator": "操作员",
     "member": "成员",
-    "none": "无"
+    "none": "无",
+    "refresh": "刷新"
   },
   "nav": {
     "organization": "大陆",
@@ -929,6 +930,15 @@
       "input_not_applied": "任务未获实际应用确认。",
       "target_invalid": "目标不属于当前生境所在区域，或目标不一致。",
       "action_invalid": "协作动作字段无效，请检查目标、投递方式和内容。"
+    },
+    "cleanup": {
+      "ownership_conflict": "资源归属存在冲突，回收已阻断。",
+      "uid_changed": "已记录的资源被替换，回收已阻断。",
+      "unplanned_resource": "发现未记录的资源，需要核查。",
+      "k8s_unavailable": "无法通过 Kubernetes 确认回收，请恢复连接后重试。",
+      "stop_unconfirmed": "截止时间内尚未确认运行体停止。",
+      "scan_failed": "运行资源扫描失败。",
+      "required": "请先完成运行资源回收，再重新部署。"
     }
   },
   "onboarding": {
@@ -1858,6 +1868,37 @@
         "task_still_active": "原任务仍可能执行，暂不能重新执行。",
         "review_not_ready": "仅已结束且执行成功的结果可以验收通过。"
       }
+    }
+  },
+  "lifecycle": {
+    "title": "运行资源回收",
+    "policy": "删除后立即撤销访问权限。运行资源回收单独追踪，并保留存储。",
+    "empty": "暂无回收请求。",
+    "attempt": "第 {{count}} 次尝试",
+    "stopped": "已确认运行体停止",
+    "unconfirmed": "尚未确认运行体停止",
+    "retry": "重试已记录的回收",
+    "resources": "已记录的资源",
+    "retained": "保留 namespace、PVC、共享文件及私有工作文件。",
+    "awaitingInventory": "尚未完成资源归属核验。",
+    "keep": "保留",
+    "orphans": "运行资源巡检",
+    "orphanPolicy": "仅平台巡检清单，扫描不会删除资源。每项记录均显示观测时间。",
+    "scan": "立即扫描",
+    "noFindings": "暂无已保存的待处理巡检记录。",
+    "status": {
+      "pending": "等待回收",
+      "running": "正在回收运行资源",
+      "failed": "回收失败",
+      "blocked": "回收受阻",
+      "completed": "回收完成"
+    },
+    "classification": {
+      "ownership_conflict": "归属冲突",
+      "missing_identity": "无数据库身份",
+      "deleted_without_cleanup": "已删除但无回收请求",
+      "retained_storage": "保留存储",
+      "unexpected_runtime": "回收后出现运行资源"
     }
   }
 }
