@@ -45,3 +45,5 @@ Portal lint、类型、生产构建及329项全量测试通过。入口主JS 138
 代码已按原子单元提交、FF main，未push；部署代码提交为`5002e36`。orbstack的backend/portal/postgres持续Ready，迁移头`14617ece75c2`。Pod内248个Python源码/迁移文件逐文件匹配本地，88个Portal静态文件逐文件匹配最终镜像；[部署指纹](2026-10-28-deployment.json)记录实际镜像、Pod UID和摘要。实际NodePort30174的HTTP及Chromium登录页通过。原公司context保持原值，使用独立orbstack kubeconfig执行。
 
 关闭G17；G20按用户修订的规范持久化、能力矩阵及本地核验范围关闭，不声称有远端CI阻断；G21关闭。Composer多模态、第二种生产runtime及其它显式延期仍由独立proposal打开。
+
+最终干净Git导出核验：基于`bc903c5`导出，不含`.omo/`或`.github/`，重新建索引后本地检查20份主本、6条能力映射，0错误；实际控制面登录页也已通过。后续证据提交不改变部署代码。

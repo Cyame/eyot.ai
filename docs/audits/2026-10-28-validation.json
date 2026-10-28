@@ -45,7 +45,19 @@
       ".github/"
     ],
     "cicd": "not maintained by user decision",
-    "historical_data_compatibility": "not in scope"
+    "historical_data_compatibility": "not in scope",
+    "clean_git_export": {
+      "source_commit": "bc903c5",
+      "canonical_documents": 20,
+      "capability_links": 6,
+      "errors": [],
+      "ignored_directories_absent": true
+    }
   },
-  "deployment": "2026-10-28-deployment.json"
+  "deployment": "2026-10-28-deployment.json",
+  "deployment_browser": {
+    "origin": "http://127.0.0.1:30174",
+    "title": "Eyot Portal",
+    "login_rendered": true
+  }
 }
