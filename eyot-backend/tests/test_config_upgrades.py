@@ -8,11 +8,24 @@ from app.core.config import settings
 from app.core.errors import ConflictError
 from app.core.gene_versions import publish_version
 from app.models.ai_gene import AiGene
-from app.models.config_upgrade import UpgradeConsumer
+from app.models.config_upgrade import ConfigUpgrade, UpgradeConsumer
 from app.models.entity import Entity
 from app.models.junctions import EntityAiGene
 from app.services.config_upgrades import advance, apply, create, migration_chain, preview
 from app.services.execution_store import create_execution, utcnow
+
+
+async def upgrade_row(db, instance, phase, consumers=None, identifier=None):
+    from app.models.user import User
+    user = User(username=str(uuid4()), email=f"{uuid4()}@fixture.invalid", password_hash="synthetic")
+    db.add(user)
+    await db.flush()
+    row = ConfigUpgrade(id=identifier or str(uuid4()), entity_id=instance.entity_id, requested_by=user.id,
+        request_key=str(uuid4()), request_hash="a" * 64, status="running", phase=phase,
+        deadline=utcnow() + timedelta(minutes=1), plan={"consumers": consumers or [instance.id]})
+    db.add(row)
+    await db.flush()
+    return row
 
 
 @pytest.mark.asyncio
@@ -56,8 +69,7 @@ async def test_drain_waits_and_timeout_never_marks_applied(session, instance_fac
     inst = await instance_factory()
     run = await create_execution(session, inst.id, root_turn_id=str(uuid4()))
     run.status = "paused"
-    row = SimpleNamespace(status="running", phase="draining", deadline=utcnow()+timedelta(minutes=1),
-                          plan={"consumers": [inst.id]})
+    row = await upgrade_row(session, inst, "draining")
     class Driver:
         async def stop(self, iid):
             raise AssertionError("must not stop before draining")
@@ -80,8 +92,7 @@ def test_migration_requires_explicit_path():
 @pytest.mark.asyncio
 async def test_stop_proof_and_migration_success_are_required(session, instance_factory):
     inst = await instance_factory()
-    row = SimpleNamespace(id="upgrade", status="running", phase="stopping", deadline=utcnow()+timedelta(minutes=1),
-                          plan={"consumers": [inst.id]})
+    row = await upgrade_row(session, inst, "stopping")
     class Driver:
         stopped = False
         migrated = False
@@ -187,8 +198,7 @@ async def test_partial_start_never_completes_or_releases_gate(session, instance_
         (await lock_state(session, second.id)).runtime_ready = False
     else:
         second.runtime_config = {**second.runtime_config, missing: "stale"}
-    row = SimpleNamespace(id=upgrade_id, phase="confirming", status="running", deadline=utcnow()+timedelta(minutes=1),
-                          plan={"consumers": [first.id, second.id]})
+    row = await upgrade_row(session, first, "confirming", [first.id, second.id], upgrade_id)
     await advance(session, row, None)
     assert row.status == "running" and row.phase == "confirming"
     assert first.active_hash == second.active_hash == "old"

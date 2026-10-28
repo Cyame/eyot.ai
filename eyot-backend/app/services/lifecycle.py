@@ -118,6 +118,14 @@ async def delete_tree(db, kind, identifier, *, actor):
     await db.execute(update(DeployRecord).where(DeployRecord.instance_id.in_(instance_ids),
         DeployRecord.status.in_(["pending", "running"]), DeployRecord.deleted_at.is_(None)).values(
             status="cancelled", finished_at=func.now()))
+    from app.models.execution import RuntimeControlRequest
+    from app.models.inject_queue import InstanceInjectQueue
+    await db.execute(update(InstanceInjectQueue).where(InstanceInjectQueue.instance_id.in_(instance_ids),
+        InstanceInjectQueue.status.in_(["pending", "delivered"]), InstanceInjectQueue.deleted_at.is_(None))
+        .values(status="failed", error_message="lifecycle.resource_deleted", lease_until=None))
+    await db.execute(update(RuntimeControlRequest).where(RuntimeControlRequest.instance_id.in_(instance_ids),
+        RuntimeControlRequest.status.in_(["requested", "accepted"]), RuntimeControlRequest.deleted_at.is_(None))
+        .values(status="failed", error_code="lifecycle.resource_deleted", confirmed=False))
     ownership = {"organization_id": org_ids, "namespace_id": ns_ids, "workspace_id": ws_ids,
                  "instance_id": instance_ids, "entity_id": entity_ids, "central_hub_id": hubs,
                  "vault_id": vaults, "meeting_id": meetings, "base_class_id": base_ids,
@@ -171,3 +179,11 @@ async def assert_instance_live(db, instance_id):
     if row is None or row.deleted_at is not None or row.status == "deleting":
         raise NotFoundError("instance.not_found", "errors.instance.not_found", "Instance no longer exists")
     return row
+
+
+async def assert_no_cleanup(db, instance_id):
+    from app.core.errors import ConflictError
+    row = await db.scalar(select(RuntimeCleanup.id).where(RuntimeCleanup.instance_id == instance_id,
+        RuntimeCleanup.status.in_(ACTIVE_CLEANUPS), RuntimeCleanup.deleted_at.is_(None)))
+    if row:
+        raise ConflictError("cleanup.required", "errors.cleanup.required", "Runtime cleanup must finish before deploy")

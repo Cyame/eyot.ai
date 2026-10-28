@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import os
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from typing import Final
 
@@ -167,13 +168,10 @@ async def _run_post_ready_instance_steps(
 ) -> None:
     """Mark Instance running after the pod becomes ready."""
     del deploy_record
-    from app.models.instance import Instance, InstanceStatus
+    from app.models.instance import InstanceStatus
 
-    async with get_session_factory()() as db:
-        instance = await db.get(Instance, ctx.instance_id)
-        if instance is not None and instance.deleted_at is None:
-            instance.status = InstanceStatus.running.value
-            await db.commit()
+    async with _locked_deploy(ctx) as (_, instance, _):
+        instance.status = InstanceStatus.running.value
     logger.info(
         "deploy ready",
         extra={"deploy_id": ctx.record_id, "instance_id": ctx.instance_id},
@@ -273,7 +271,7 @@ async def _detect_image_pull_failure(client: K8sClient, ctx: _DeployContext) -> 
     """Return a fail message if any instance pod is stuck pulling its image."""
     pods = await client.list_pods(
         ctx.namespace,
-        label_selector=f"{LABEL_INSTANCE_ID}={ctx.name}",
+        label_selector=f"{LABEL_INSTANCE_ID}={ctx.instance_id}",
     )
     for pod in pods:
         for container in pod.get("containers") or []:
@@ -498,6 +496,15 @@ async def deploy_instance(
                 db=session,
             )
 
+    from app.core.resource_scope import load_resource_scope
+    from app.services.lifecycle import mutation_mutex
+    scope = await load_resource_scope(db, "workspace", workspace_id)
+    await mutation_mutex(db, scope.organization_id)
+    await db.flush()
+    db.expire_all()
+    await load_resource_scope(db, "workspace", workspace_id)
+    await load_resource_scope(db, "entity", entity_id)
+
     if preset_slug is None:
         from app.models.entity import Entity
 
@@ -574,9 +581,9 @@ async def deploy_existing_instance(
     Unlike :func:`deploy_instance`, this does **not** INSERT another Instance row.
     """
     env_vars = env_vars or {}
-    instance = await db.get(Instance, instance_id)
-    if instance is None or instance.deleted_at is not None:
-        raise ValueError(f"Instance '{instance_id}' not found")
+    from app.services.lifecycle import assert_instance_live, assert_no_cleanup
+    instance = await assert_instance_live(db, instance_id)
+    await assert_no_cleanup(db, instance_id)
 
     from app.services.config_upgrades import consumer_gate, reject
     gate = await consumer_gate(db, instance_id)
@@ -642,6 +649,35 @@ async def deploy_existing_instance(
 # ---------------------------------------------------------------------------
 
 
+class StaleDeployment(Exception):
+    """The durable identity or deploy intent no longer authorizes effects."""
+
+
+@asynccontextmanager
+async def _locked_deploy(ctx):
+    from app.models.lifecycle import RuntimeCleanup
+    from app.services.lifecycle import ACTIVE_CLEANUPS
+    async with get_session_factory()() as db:
+        instance = await db.scalar(select(Instance).where(Instance.id == ctx.instance_id)
+            .with_for_update().execution_options(populate_existing=True))
+        record = await db.get(DeployRecord, ctx.record_id, populate_existing=True)
+        cleanup = await db.scalar(select(RuntimeCleanup.id).where(RuntimeCleanup.instance_id == ctx.instance_id,
+            RuntimeCleanup.status.in_(ACTIVE_CLEANUPS), RuntimeCleanup.deleted_at.is_(None)))
+        if (instance is None or instance.deleted_at is not None or instance.status == "deleting"
+                or instance.proxy_token != ctx.proxy_token or record is None or record.deleted_at is not None
+                or record.status not in {"pending", "running"} or cleanup):
+            raise StaleDeployment()
+        yield db, instance, record
+        await db.commit()
+
+
+async def _guarded_deploy_call(ctx, effect, *args, **kwargs):
+    # Hold the same Instance mutex used by deletion across every K8s mutation.
+    # Deletion cannot snapshot resources until an in-flight creation finishes.
+    async with _locked_deploy(ctx):
+        return await effect(*args, **kwargs)
+
+
 async def execute_deploy_pipeline(ctx: _DeployContext) -> None:
     """Run the 9-step K8s deploy pipeline; update DeployRecord on completion.
 
@@ -658,7 +694,8 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
     """Run the implementation of the deploy pipeline."""
     api_client = await k8s_manager.get_gateway_client()
     client = K8sClient(api_client)
-    labels = build_labels(ctx.name, ctx.image_version)
+    labels = build_labels(ctx.instance_id, ctx.image_version)
+    labels["app.kubernetes.io/name"] = ctx.name
 
     async def _publish(step: int, status: str, message: str = "") -> None:
         event_bus.publish(
@@ -675,7 +712,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
     try:
         # 1. namespace
         await _publish(1, "running")
-        await client.ensure_namespace(ctx.namespace, extra_labels=labels)
+        await _guarded_deploy_call(ctx, client.ensure_namespace, ctx.namespace, extra_labels=labels)
         await _publish(1, "done")
 
         # 2. configmap (identity + agent bundle for Host → /data/.pi)
@@ -690,7 +727,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
             data=cm_data,
             labels=labels,
         )
-        await client.apply(
+        await _guarded_deploy_call(ctx, client.apply,
             client.core.create_namespaced_config_map,
             client.core.patch_namespaced_config_map,
             ctx.namespace,
@@ -704,7 +741,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
         secret = build_env_secret(
             f"{ctx.name}-env", ctx.namespace, env_vars=ctx.env_vars, labels=labels,
         )
-        await client.apply(
+        await _guarded_deploy_call(ctx, client.apply,
             client.core.create_namespaced_secret,
             client.core.patch_namespaced_secret,
             ctx.namespace,
@@ -716,7 +753,8 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
         # 4. pvc
         await _publish(4, "running")
         pvc = build_pvc(f"{ctx.name}-data", ctx.namespace, storage_size=ctx.storage_size, labels=labels)
-        await client.create_or_skip(client.core.create_namespaced_persistent_volume_claim, ctx.namespace, pvc)
+        await _guarded_deploy_call(ctx, client.create_or_skip,
+                                  client.core.create_namespaced_persistent_volume_claim, ctx.namespace, pvc)
         await _publish(4, "done")
 
         # 5. deployment (create-or-patch so restart after stop restores replicas)
@@ -736,7 +774,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
             cpu_request=ctx.cpu_request, cpu_limit=ctx.cpu_limit,
             mem_request=ctx.mem_request, mem_limit=ctx.mem_limit, port=8080,
         )
-        await client.apply(
+        await _guarded_deploy_call(ctx, client.apply,
             client.apps.create_namespaced_deployment,
             client.apps.patch_namespaced_deployment,
             ctx.namespace,
@@ -745,7 +783,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
         )
         # Belt-and-suspenders: stop→redeploy must leave desired replicas intact
         # even if an older Deployment object was only partially patched.
-        await client.scale_deployment(ctx.namespace, ctx.name, ctx.replicas)
+        await _guarded_deploy_call(ctx, client.scale_deployment, ctx.namespace, ctx.name, ctx.replicas)
         await _publish(5, "done")
 
         # 6. service
@@ -753,7 +791,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
         svc = build_service(
             ctx.name, ctx.namespace, port=80, target_port=8080, labels=labels
         )
-        await client.create_or_skip(
+        await _guarded_deploy_call(ctx, client.create_or_skip,
             client.core.create_namespaced_service, ctx.namespace, svc
         )
         await _publish(6, "done")
@@ -766,7 +804,7 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
             pod_labels=labels,
             ingress_from_pod_labels={"app.kubernetes.io/managed-by": "eyot"},
         )
-        await client.create_or_skip(
+        await _guarded_deploy_call(ctx, client.create_or_skip,
             client.networking.create_namespaced_network_policy, ctx.namespace, np
         )
         await _publish(7, "done")
@@ -796,45 +834,32 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
 
         # 9. mark success
         await _publish(9, "running")
-        async with get_session_factory()() as db:
-            record = await db.get(DeployRecord, ctx.record_id)
-            if record is not None:
-                record.status = DeployStatus.success.value
-                _set_progress_step_names(record, PROGRESS_STEP_NAMES)
-                await db.commit()
+        async with _locked_deploy(ctx) as (_, _, record):
+            record.status = DeployStatus.success.value
+            _set_progress_step_names(record, PROGRESS_STEP_NAMES)
         await _publish(9, "done")
 
-    except Exception as exc:  # noqa: BLE001 — pipeline-level catch-all
-        logger.exception(
-            "deploy pipeline failed",
-            extra={"record_id": ctx.record_id, "error": str(exc)},
-        )
+    except StaleDeployment:
+        await _publish(0, "cancelled", "Deployment identity was revoked")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Deploy pipeline failed record_id=%s", ctx.record_id)
         async with get_session_factory()() as db:
-            record = await db.get(DeployRecord, ctx.record_id)
-            if record is not None:
-                record.status = DeployStatus.failed.value
-                record.message = str(exc)[:500]
-                logger.error(
-                    "deploy config snapshot",
-                    extra={"record_id": ctx.record_id, "snapshot": _load_deploy_config_snapshot(record)},
-                )
-            # Product rule: deploy failure must NOT wipe the avatar node.
-            # Topology seat stays so the operator can connect / retry; status
-            # is marked failed for UI (start_failed / unhealthy).
-            instance = await db.get(Instance, ctx.instance_id)
-            if instance is not None and instance.deleted_at is None:
-                from app.models.instance import InstanceStatus
-
-                instance.status = InstanceStatus.failed.value
-            await db.commit()
-        try:
-            # Retain migration backups and failed Pods for coordinated upgrades.
-            if instance is None or not (instance.runtime_config or {}).get("upgrade_id"):
-                await teardown_instance_namespace(ctx.instance_id)
-        except Exception:  # noqa: BLE001
-            logger.exception(
-                "teardown after deploy fail ignored instance_id=%s", ctx.instance_id
-            )
+            instance = await db.scalar(select(Instance).where(Instance.id == ctx.instance_id)
+                .with_for_update().execution_options(populate_existing=True))
+            record = await db.get(DeployRecord, ctx.record_id, populate_existing=True)
+            if (instance is not None and instance.deleted_at is None and instance.proxy_token == ctx.proxy_token
+                    and record is not None and record.status in {"pending", "running"}):
+                from app.services.lifecycle import request_cleanup
+                instance.status = "failed"
+                record.status, record.message = "failed", str(exc)[:500]
+                # Coordinated upgrades retain failed migration evidence. Every
+                # ordinary deploy failure uses the same durable storage policy.
+                if not (instance.runtime_config or {}).get("upgrade_id"):
+                    instance.proxy_token = None
+                    await request_cleanup(db, instance, actor=record.triggered_by,
+                        source_kind="deploy_failure", source_id=record.id,
+                        operation_key=f"deploy-failed:{record.id}")
+                await db.commit()
         await _publish(0, "failed", message=str(exc)[:500])
     finally:
         await _restore_agent_bundle_with_retry(ctx)
@@ -846,73 +871,45 @@ async def _execute_deploy_pipeline(ctx: _DeployContext) -> None:
 
 
 async def cancel_deploy(record_id: str) -> str:
-    """Cancel a running deploy. Returns the namespace that was cleaned up.
-
-    Marks the :class:`DeployRecord` as ``cancelled`` and best-effort
-    deletes the per-instance namespace from K8s. Failures during the K8s
-    teardown are logged but never re-raised — the DB transition is the
-    authoritative source of truth.
-    """
-    cancel_deploy_task(record_id)
-    namespace = ""
+    """Persist cancellation and revocation before any runtime removal."""
+    from app.services.lifecycle import finish_revocation, request_cleanup
     async with get_session_factory()() as db:
         record = await db.get(DeployRecord, record_id)
         if record is None:
-            return namespace
-        instance = await db.get(Instance, record.instance_id)
-        if instance is not None:
-            namespace = _namespace_for(instance.id)
-        record.status = DeployStatus.cancelled.value
-        record.finished_at = record.finished_at or record.updated_at
-        await db.commit()
-
-    if not namespace:
-        return namespace
-
-    try:
-        api_client = await k8s_manager.get_gateway_client()
-        client = K8sClient(api_client)
-        await client.core.delete_namespace(namespace)
-    except Exception as exc:  # noqa: BLE001 — best-effort teardown
-        logger.warning(
-            "cancel_deploy: K8s delete_namespace failed",
-            extra={"namespace": namespace, "error": str(exc)},
-        )
-    return namespace
+            return ""
+        instance = await db.scalar(select(Instance).where(Instance.id == record.instance_id)
+            .with_for_update().execution_options(populate_existing=True))
+        await db.refresh(record)
+        if instance is None or record.status not in {"pending", "running"}:
+            return _namespace_for(record.instance_id)
+        record.status, record.finished_at = "cancelled", record.updated_at
+        instance.proxy_token = None
+        if instance.deleted_at is None:
+            instance.status = "failed"
+        cleanup = await request_cleanup(db, instance, actor=record.triggered_by, source_kind="deploy_cancel",
+            source_id=record.id, operation_key=f"deploy-cancel:{record.id}")
+        await finish_revocation(db, [cleanup])
+        return _namespace_for(instance.id)
 
 
 async def scale_instance_runtime(instance_id: str, replicas: int) -> None:
-    """Best-effort scale the Instance Deployment (stop = 0, start = 1)."""
-    namespace = _namespace_for(instance_id)
-    name = _k8s_resource_name(instance_id)
-    try:
-        api_client = await k8s_manager.get_gateway_client()
-        client = K8sClient(api_client)
-        await client.scale_deployment(namespace, name, replicas)
-        logger.info(
-            "scaled instance runtime instance_id=%s replicas=%s",
-            instance_id,
-            replicas,
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "scale_instance_runtime failed instance_id=%s replicas=%s err=%s",
-            instance_id,
-            replicas,
-            exc,
-        )
+    """Scale only a live Instance under the same mutex used by deletion."""
+    from app.services.lifecycle import assert_instance_live, assert_no_cleanup
+    async with get_session_factory()() as db:
+        await assert_instance_live(db, instance_id)
+        await assert_no_cleanup(db, instance_id)
+        client = K8sClient(await k8s_manager.get_gateway_client())
+        await client.scale_deployment(_namespace_for(instance_id), _k8s_resource_name(instance_id), replicas)
 
 
 async def teardown_instance_namespace(instance_id: str) -> None:
-    """Best-effort delete the per-instance K8s namespace."""
-    namespace = _namespace_for(instance_id)
-    try:
-        api_client = await k8s_manager.get_gateway_client()
-        client = K8sClient(api_client)
-        await client.core.delete_namespace(namespace)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "teardown_instance_namespace failed ns=%s err=%s",
-            namespace,
-            exc,
-        )
+    """Compatibility call name: enqueue runtime cleanup, retaining namespace/PVC."""
+    from app.services.lifecycle import finish_revocation, request_cleanup
+    async with get_session_factory()() as db:
+        instance = await db.scalar(select(Instance).where(Instance.id == instance_id)
+            .with_for_update().execution_options(populate_existing=True))
+        if instance is None:
+            return
+        instance.proxy_token = None
+        cleanup = await request_cleanup(db, instance)
+        await finish_revocation(db, [cleanup])

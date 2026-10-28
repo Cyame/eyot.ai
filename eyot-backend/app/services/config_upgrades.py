@@ -223,6 +223,16 @@ async def advance(db, row, driver):
     """Driver performs idempotent K8s operations; row lock serializes coordinators."""
     if row.status != "running":
         return
+    # Deletion takes Instance locks before cancelling this upgrade. Recheck
+    # after the same locks so a stale coordinator cannot create migration jobs.
+    consumers = list(await db.scalars(select(Instance).where(Instance.id.in_(row.plan["consumers"]))
+        .order_by(Instance.id).with_for_update().execution_options(populate_existing=True)))
+    await db.refresh(row)
+    if row.deleted_at or row.status != "running":
+        return
+    if len(consumers) != len(row.plan["consumers"]) or any(i.deleted_at or i.status == "deleting" for i in consumers):
+        row.status, row.error_code = "failed", "upgrade.consumer_deleted"
+        return
     if row.deadline and utcnow() >= row.deadline:
         row.status, row.error_code = "blocked", "upgrade.timeout"
         return

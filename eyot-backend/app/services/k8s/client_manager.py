@@ -103,6 +103,13 @@ class K8sClientManager:
             load_incluster_config(client_configuration=cfg)
             logger.info("gateway client: in-cluster config")
         else:
+            if os.environ.get("EYOT_K8S_DISABLED", "").lower() == "true":
+                raise RuntimeError("Kubernetes operations are disabled")
+            from kubernetes_asyncio.config import list_kube_config_contexts
+            config_path = os.environ.get("GATEWAY_KUBECONFIG") or os.environ.get("KUBECONFIG")
+            _, active = list_kube_config_contexts(config_file=config_path)
+            if not active or active.get("name") != "orbstack":
+                raise RuntimeError("Local Eyot Kubernetes operations require the orbstack context")
             gateway_kubeconfig = os.environ.get("GATEWAY_KUBECONFIG")
             if gateway_kubeconfig and os.path.exists(gateway_kubeconfig):
                 await load_kube_config(config_file=gateway_kubeconfig, client_configuration=cfg)

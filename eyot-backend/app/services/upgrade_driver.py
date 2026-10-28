@@ -47,6 +47,8 @@ class UpgradeDriver:
             raise reject("volume_missing", "Declared migration volume is not mounted")
         key = content_hash({"instance": iid, "scope": scope})[:12]
         name = f"upgrade-{row.id[:8]}-{key}-{action}-{row.attempt}"
+        from app.services.k8s.resource_builder import build_labels
+        labels = {**build_labels(iid), "eyot-upgrade": name, "eyot-upgrade-id": row.id}
         try:
             job = await self.batch.read_namespaced_job(name, ns)
         except k8s.ApiException as exc:
@@ -57,13 +59,15 @@ class UpgradeDriver:
             if any(p.status.phase not in {"Succeeded", "Failed"} for p in previous.items):
                 return False
             spec = {"id": f"{row.id}-{key}", "steps": steps, "action": action, "attempt": row.attempt}
-            cm = k8s.V1ConfigMap(metadata=k8s.V1ObjectMeta(name=name), data={"spec.json": json.dumps(spec)})
+            cm = k8s.V1ConfigMap(metadata=k8s.V1ObjectMeta(name=name, labels=labels),
+                                 data={"spec.json": json.dumps(spec)})
             try:
                 await self.client.core.create_namespaced_config_map(ns, cm)
             except k8s.ApiException as conflict:
                 if conflict.status != 409:
                     raise
-            policy = k8s.V1NetworkPolicy(metadata=k8s.V1ObjectMeta(name=name), spec=k8s.V1NetworkPolicySpec(
+            policy = k8s.V1NetworkPolicy(metadata=k8s.V1ObjectMeta(name=name, labels=labels),
+                spec=k8s.V1NetworkPolicySpec(
                 pod_selector=k8s.V1LabelSelector(match_labels={"eyot-upgrade": name, "eyot-upgrade-id": row.id}),
                 policy_types=["Ingress", "Egress"], ingress=[], egress=[]))
             try:
@@ -80,10 +84,10 @@ class UpgradeDriver:
                                                      limits={"cpu": "1", "memory": "512Mi"}),
                 security_context=k8s.V1SecurityContext(allow_privilege_escalation=False,
                     capabilities=k8s.V1Capabilities(drop=["ALL"])))
-            body = k8s.V1Job(metadata=k8s.V1ObjectMeta(name=name), spec=k8s.V1JobSpec(
+            body = k8s.V1Job(metadata=k8s.V1ObjectMeta(name=name, labels=labels), spec=k8s.V1JobSpec(
                 backoff_limit=0, active_deadline_seconds=600,
                 template=k8s.V1PodTemplateSpec(
-                    metadata=k8s.V1ObjectMeta(labels={"eyot-upgrade": name, "eyot-upgrade-id": row.id}),
+                    metadata=k8s.V1ObjectMeta(labels=labels),
                     spec=k8s.V1PodSpec(restart_policy="Never", automount_service_account_token=False,
                         containers=[container], volumes=[deepcopy(volume), k8s.V1Volume(name="spec",
                             config_map=k8s.V1ConfigMapVolumeSource(name=name))]))))
@@ -119,9 +123,10 @@ class UpgradeDriver:
         from app.models.deploy_record import DeployRecord
         from app.services.deploy_service import deploy_existing_instance, execute_deploy_pipeline
         for iid in row.plan["consumers"]:
+            from app.services.lifecycle import assert_instance_live
+            instance = await assert_instance_live(self.db, iid)
             progress = dict(row.progress)
             records = dict(progress.get("deployments", {}))
-            instance = await self.db.get(Instance, iid)
             runtime = instance.runtime_config or {}
             record_id = records.get(iid) or (
                 runtime.get("upgrade_deploy_record") if runtime.get("upgrade_id") == row.id else None)
@@ -143,6 +148,7 @@ class UpgradeDriver:
                     values["proxy_token"] = instance.proxy_token
                     values["env_vars"] = await _instance_pod_env_async(self.db, iid, instance.proxy_token, {})
                     values["agent_bundle"] = await _build_agent_bundle(self.db, iid)
+                    await self.db.commit()
                     await execute_deploy_pipeline(_DeployContext(**values))
                     continue
                 else:

@@ -140,17 +140,23 @@ async def test_execute_pipeline_runs_9_steps_mocked(
 
 
 @pytest.mark.asyncio
-async def test_cancel_deploy_cleans_namespace(
+async def test_cancel_deploy_records_cleanup_and_preserves_namespace(
     session: AsyncSession, deploy_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     record_id, ctx = await deploy_factory("cancel-integration")
     client, _ = _install_k8s_mocks(monkeypatch, session)
     namespace = await deploy_service.cancel_deploy(record_id)
     assert namespace == f"eyot-inst-{ctx.instance_id.replace('-', '').lower()[:20]}"
-    client.core.delete_namespace.assert_awaited_once_with(namespace)
+    client.core.delete_namespace.assert_not_awaited()
     record = await session.get(DeployRecord, record_id)
     assert record is not None
     assert record.status == DeployStatus.cancelled.value
+    from sqlalchemy import select
+
+    from app.models.lifecycle import RuntimeCleanup
+    cleanup = await session.scalar(select(RuntimeCleanup).where(RuntimeCleanup.instance_id == ctx.instance_id))
+    assert cleanup.status == "pending" and not cleanup.stopped_confirmed
+    assert "pvc" in cleanup.retained
 
 
 @pytest.mark.asyncio

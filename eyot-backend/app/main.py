@@ -84,6 +84,9 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.opt(exception=True).warning("Harness supervisor init failed; continuing without rehydrate")
 
+    from app.services.lifecycle_coordinator import run_lifecycle_coordinator
+    lifecycle_coordinator = asyncio.create_task(run_lifecycle_coordinator())
+
     upgrade_coordinator = None
     if settings.EYOT_GENE_VERSIONS_ENABLED:
         from app.services.upgrade_driver import run_upgrade_coordinator
@@ -185,6 +188,9 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.opt(exception=True).error("Failed to emit system.shutdown event")
 
+    lifecycle_coordinator.cancel()
+    with suppress(asyncio.CancelledError):
+        await lifecycle_coordinator
     if upgrade_coordinator:
         upgrade_coordinator.cancel()
         with suppress(asyncio.CancelledError):

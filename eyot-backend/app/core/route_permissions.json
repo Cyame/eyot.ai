@@ -910,5 +910,20 @@
   "meetings_actions.review_meeting": {
     "audience": "tenant",
     "permission": null
+  },
+  "lifecycle.list_cleanups": {
+    "audience": "authenticated"
+  },
+  "lifecycle.get_cleanup": {
+    "audience": "authenticated"
+  },
+  "lifecycle.retry_cleanup": {
+    "audience": "authenticated"
+  },
+  "lifecycle.list_orphans": {
+    "audience": "platform"
+  },
+  "lifecycle.scan": {
+    "audience": "platform"
   }
 }

@@ -4,7 +4,7 @@ P5 implements messaging endpoints.
 """
 
 from fastapi import APIRouter, Header, Query, Response, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, CurrentUserDep
@@ -203,11 +203,8 @@ async def delete_membership(
     If the seat belongs to a Lost One (``instance_id`` set), the linked Instance
     is soft-deleted as well so topology removal cannot leave an orphan avatar.
     """
-    from app.models.instance import Instance, InstanceStatus
-    from app.services.deploy_service import (
-        scale_instance_runtime,
-        teardown_instance_namespace,
-    )
+    from app.models.instance import Instance
+    from app.services.lifecycle import delete_tree, finish_revocation
 
     membership = await db.get(Membership, membership_id)
     if membership is None or membership.deleted_at is not None:
@@ -221,31 +218,8 @@ async def delete_membership(
     if linked_instance_id is not None:
         instance = await db.get(Instance, linked_instance_id)
         if instance is not None and instance.deleted_at is None:
-            if instance.status == InstanceStatus.running.value:
-                instance.status = InstanceStatus.pending.value
-                await scale_instance_runtime(linked_instance_id, 0)
-            instance.status = InstanceStatus.deleting.value
-            instance.soft_delete()
-            # Soft-delete any sibling seats for the same instance.
-            sibling_ids = (
-                await db.execute(
-                    select(Membership.id).where(
-                        Membership.instance_id == linked_instance_id,
-                        Membership.deleted_at.is_(None),
-                    )
-                )
-            ).scalars().all()
-            await db.execute(
-                update(Membership)
-                .where(
-                    Membership.instance_id == linked_instance_id,
-                    Membership.deleted_at.is_(None),
-                )
-                .values(deleted_at=func.now())
-            )
-            await soft_delete_passages_touching(db, list(sibling_ids))
-            await db.commit()
-            await teardown_instance_namespace(linked_instance_id)
+            records = await delete_tree(db, "instance", linked_instance_id, actor=_current_user.user_id)
+            await finish_revocation(db, records)
             return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     membership.soft_delete()

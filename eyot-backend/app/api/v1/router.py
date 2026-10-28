@@ -21,6 +21,7 @@ from app.api.v1.internal import router as internal_router
 from app.api.v1.knowledge import dimensions_router as knowledge_dimensions_router
 from app.api.v1.knowledge import router as knowledge_router
 from app.api.v1.learning import router as learning_router
+from app.api.v1.lifecycle import router as lifecycle_router
 from app.api.v1.meetings import router as meetings_router
 from app.api.v1.meetings_actions import router as meetings_actions_router
 from app.api.v1.memory import router as memory_router
@@ -60,6 +61,7 @@ api_router.include_router(runtime_internal_router)
 api_router.include_router(knowledge_router)
 api_router.include_router(knowledge_dimensions_router)
 api_router.include_router(learning_router)
+api_router.include_router(lifecycle_router)
 api_router.include_router(memory_router)
 api_router.include_router(meetings_router)
 api_router.include_router(meetings_actions_router)
