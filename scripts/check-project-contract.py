@@ -33,7 +33,14 @@ def check(require_tracked=False):
         errors.append("Local planning/CI directories must remain untracked")
     moved = json.loads((ROOT / "docs/specs/moved-documents.json").read_text())["documents"]
     canonical = [row["to"] for row in moved] + [
-        "docs/capabilities.md", "docs/plans/0-5-9-lifecycle-delivery-hardening.md"]
+        "docs/capabilities.md", "docs/plans/0-5-9-lifecycle-delivery-hardening.md", "docs/lifecycle.md"]
+    verification = json.loads((ROOT / "docs/capability-verification.json").read_text())
+    if verification["version"] != backend:
+        errors.append("Capability matrix version differs")
+    for row in verification["checks"]:
+        for name in [row["spec"], *row["sources"], *row["tests"], *row["evidence"]]:
+            if not (ROOT / name).is_file() or (require_tracked and name not in tracked):
+                errors.append(f"Capability {row['id']} has missing/untracked evidence: {name}")
     for name in canonical:
         if not (ROOT / name).is_file():
             errors.append(f"Canonical document missing: {name}")
@@ -52,7 +59,8 @@ def check(require_tracked=False):
                 errors.append(f"Broken link: {path.relative_to(ROOT)} -> {target}")
             if str(actual).startswith(str(ROOT / ".omo") + "/"):
                 errors.append(f"Persistent document depends on ignored content: {path.relative_to(ROOT)}")
-    return {"version": backend, "canonical_documents": len(canonical), "errors": errors}
+    return {"version": backend, "canonical_documents": len(canonical),
+            "capabilities": len(verification["checks"]), "errors": errors}
 
 
 if __name__ == "__main__":

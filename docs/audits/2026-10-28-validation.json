@@ -1,0 +1,51 @@
+{
+  "version": "0.5.9.dev1",
+  "database": "freshly initialized eyot-lifecycle-test-059 isolated session clones",
+  "backend_full": {
+    "passed": 1278,
+    "failed": 7,
+    "skipped": 1,
+    "duration_seconds": 2742.82,
+    "first_failure_cause": "Two legacy restart tests omitted K8s scale mocks; five local-state-machine tests inherited the explicit orbstack KUBECONFIG.",
+    "rechecks": [
+      {
+        "file": "tests/api/v1/test_instances_actions.py",
+        "passed": 9
+      },
+      {
+        "file": "tests/test_phase7_runtime.py",
+        "passed": 10
+      }
+    ],
+    "unresolved_failures": 0
+  },
+  "lifecycle_final_rechecks": {
+    "passed": 9,
+    "includes": "Original requester receipt ownership, UID changes, failure/restart, retry authorization and deployment mutex"
+  },
+  "portal": {
+    "passed": 329,
+    "lint": "passed",
+    "types": "passed",
+    "build": "passed",
+    "browser_checks": 9,
+    "login_js_reduction_percent": 63
+  },
+  "host": {
+    "passed": 39,
+    "build": "passed",
+    "instance_images": "1+5 rebuilt and pushed to localhost:5001"
+  },
+  "documents": {
+    "persistent_documents_moved": 17,
+    "canonical_documents": 20,
+    "capability_links": 6,
+    "ignored": [
+      ".omo/",
+      ".github/"
+    ],
+    "cicd": "not maintained by user decision",
+    "historical_data_compatibility": "not in scope"
+  },
+  "deployment": "2026-10-28-deployment.json"
+}

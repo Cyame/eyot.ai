@@ -6,7 +6,7 @@
 
 > **Status**: Active program（**不是**一张已编号切片）
 > **Depends on**: 0.5.3 G7 已完成（2026-08-25 视觉审阅关闭）
-> **产品版本**: `0.5.9.dev1`（工序 E 实施中；最近完整交付0.5.8.dev1，后续版本仍按proposal打开）
+> **产品版本**: `0.5.9.dev1`（工序 E 已验收部署，G17/G20/G21按修订范围关闭，后续版本仍按proposal打开）
 > **执行总图**: `docs/plans/0x-roadmap.md`
 > **设计对照**: `docs/specs/audit-product-design.md`（功能面）+ `docs/specs/v5-rename-decisions.md`（命名）
 
@@ -95,3 +95,5 @@ v5 四切片（命名 / 定义 / UIUX / 视觉）已交付。0.5.x 后续**不�
 2026-10-27：0.5.8.dev1 工序 D 已实现、验收并部署，关闭 G18。真实双后裔会议/兽道交接/独立调度及后端重启通过；42 秒主线程停顿触发租约过期，停止凭据确认后 epoch 2→3、同一 execution 恢复完成，Host 未重启。证据：`docs/audits/2026-10-27-collaboration-hardening.md` / `.json`。G17、G20、G21 保留工序 E；不自动打开 Composer 多模态门禁。
 
 2026-10-28：用户修订 E：`.omo/`、`.github/`继续不追踪，CI/CD本轮不维护；持久设计/计划移到docs；所有测试namespace可擦除，用初始化后的空库验证，不做历史数据兼容。执行计划为[0.5.9.dev1](0-5-9-lifecycle-delivery-hardening.md)。G20按该修订范围验收，不将忽略设计或未维护CI视为待修缺陷。
+
+2026-10-28 交付：0.5.9.dev1 工序 E 已完成，关闭G17/G20/G21（G20按用户修订不含CI/CD）。统一删除与持久清理、真实pi停止及文件保留、路由拆分和失败回显均已核验；文档主本及能力映射可随Git交付。见[E验收](../audits/2026-10-28-lifecycle-hardening.md)和[部署证据](../audits/2026-10-28-deployment.json)。显式延期不自动开工。

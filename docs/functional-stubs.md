@@ -107,3 +107,5 @@
 3. **P2：S6、S7**。明确离线 fallback 的生产语义，再决定 Python loop 是收敛为真实 runtime 还是降级为测试/开发 harness。
 
 每项关闭时至少需要：源码改动、自动化测试、orbstack 部署验证，以及必要的 `.omo/evidence/` 现场证据。
+
+2026-10-28 复验：S5对应G17已由工序E完成真实pi/K8s停止、持久重试和存储保留验收；G20/G21按修订范围关闭。当前状态以[能力矩阵](capabilities.md)及[E验收](audits/2026-10-28-lifecycle-hardening.md)为准，以上源码描述保留历史基线。

@@ -1,0 +1,40 @@
+{
+  "source_commit": "5002e36db3b0156fba358f34b08c7e71fa8c8211",
+  "context": "orbstack",
+  "namespace": "eyot",
+  "schema": {
+    "head": "14617ece75c2",
+    "cleanup_table": "runtime_cleanups",
+    "orphan_table": "runtime_orphans"
+  },
+  "backend_python_files_matched": 248,
+  "backend_source_sha256": "1145e05622ac0750127dab75b603dd7c84dda871a630965ad9bcf1f505e379ce",
+  "portal_files_matched_to_image": 88,
+  "portal_files_sha256": "07fd3f7135f90e3a7c5099c67b9f73fc71e584ed5a47db968a1fe62225bc482a",
+  "pods": {
+    "eyot-backend": {
+      "name": "eyot-backend-646dbc744b-pf755",
+      "uid": "fe0d7ce4-afb3-4593-ad86-c6fdd59a9c50",
+      "image_id": "docker://sha256:646960282929f2e19da9d358b42b49989fd3df757b1c0962cc0dbc969cb4e69e",
+      "ready": true
+    },
+    "eyot-portal": {
+      "name": "eyot-portal-546c5d4557-4tgmz",
+      "uid": "6bba37ad-880a-402e-a36e-ed528e2965c7",
+      "image_id": "docker://sha256:5e62410e4fe563704b7dca52a4ae6a86d69cd8eddec5767f89859482678ab719",
+      "ready": true
+    },
+    "eyot-postgres": {
+      "name": "eyot-postgres-798bb8dc84-dwpxh",
+      "uid": "2886cc4d-b62e-4bc9-8fe2-02f02420c22d",
+      "image_id": "docker-pullable://postgres@sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c",
+      "ready": true
+    }
+  },
+  "health": {
+    "status": "ok",
+    "version": "1.0.0"
+  },
+  "portal_origin": "http://127.0.0.1:30174",
+  "portal_health": "ok"
+}

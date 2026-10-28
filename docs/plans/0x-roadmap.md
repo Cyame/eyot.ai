@@ -39,7 +39,7 @@ v4.9.5 closeout（0.4.x 收口）
 | 0.5.6.dev1 | 执行固化 | Done | G05–G11、G19；[验收](../audits/2026-10-26-execution-hardening.md) |
 | 0.5.7.dev1 | 基因与学习 | Done | G12–G16；[验收](../audits/2026-10-27-gene-hardening.md) |
 | 0.5.8.dev1 | 协作与调度 | Done | G18；[验收](../audits/2026-10-27-collaboration-hardening.md) |
-| 0.5.9.dev1 | 生命周期与交付 | Active | [E计划](0-5-9-lifecycle-delivery-hardening.md)，按用户修订不维护CI/CD，空库验收 |
+| 0.5.9.dev1 | 生命周期与交付 | Complete | [E计划](0-5-9-lifecycle-delivery-hardening.md)，按用户修订不维护CI/CD，空库验收 |
 | 0.5.x | 固化程序 | **Active** | 对照 SoT 跑通已交付功能；不预开切片号 → `0-5-x-hardening.md` |
 
 ---

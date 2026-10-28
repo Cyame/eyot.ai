@@ -1,6 +1,6 @@
 # 工序 E：生命周期与交付固化 proposal
 
-状态：修订执行中。2026-10-28 用户要求继续，并明确修订文档持久化、CI/CD 和空库验收范围；按本次修订推进工序 E。开工基线 `a3f5281` / `0.5.8.dev1`，实现版本 `0.5.9.dev1`。
+状态：已实现、验收并部署。2026-10-28 用户要求继续，并明确修订文档持久化、CI/CD 和空库验收范围；按本次修订推进工序 E。开工基线 `a3f5281` / `0.5.8.dev1`，实现版本 `0.5.9.dev1`。
 
 依据：[原审计 G17/G20/G21](audits/2026-10-24-design-spec-implementation.md#3-实现缺口与关闭标准)、[运行时契约](runtime-integration.md)、[工序 D 验收](audits/2026-10-27-collaboration-hardening.md)。G01–G16、G18、G19 的既有验收不重开；Composer 多模态、无兽道真实小脑业务、外接 runtime 继续另排 proposal。
 
@@ -85,3 +85,7 @@ Instance 的生命周期仍不超过 Workspace；Entity 属于 Namespace。删�
 首次检查时 Docker 的 OrbStack socket 不存在、orbstack API拒绝连接；已启动 OrbStack。默认 context 为 `other-cluster`，本轮使用仅包含 orbstack 的临时 kubeconfig，使流程的 current-context 为 orbstack。默认公司 context 保持原值，不对其执行 Eyot 操作。
 
 2026-10-28 用户明确授权当前所有测试 namespace（包含内部资源）可擦除，且无需历史数据兼容。本次重置先保存实际名称/UID和资源清单，依据既有授权执行；其它破坏性操作仍遵守 AGENTS，新增产品删除行为在隔离空库和本次新建测试资源上验证。
+
+## 最终验收（2026-10-28）
+
+工序 E 已完成，G17、G20、G21按本次用户修订关闭。现行行为见[生命周期规范](lifecycle.md)，对应源码、自动验证与现场见[能力矩阵](capabilities.md)、[验收记录](audits/2026-10-28-lifecycle-hardening.md)及[部署指纹](audits/2026-10-28-deployment.json)。CI/CD不在关闭范围，历史审计保留原依据。下一版本及显式延期功能仍由独立proposal打开。
