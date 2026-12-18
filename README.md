@@ -1,36 +1,59 @@
 <div align="center">
   <h1>Eyot</h1>
-  <p><strong>Give every agent a place to work.</strong></p>
+  <p><strong>Eyot is no longer maintained.</strong></p>
   <p>
-    A K8s-native control studio for agents that remember work,
-    collaborate through explicit links, and run as inspectable pods.
+    A Kubernetes control plane for teams of agents with persistent identities,
+    shared workspaces, and explicit connections.
   </p>
   <p>
-    <a href="https://github.com/Cyame/eyot.ai"><img src="https://img.shields.io/badge/status-0.5.9.dev1-0f766e?style=flat-square" alt="Eyot version 0.5.9.dev1"></a>
+    <a href="https://github.com/Cyame/eyot.ai"><img src="https://img.shields.io/badge/version-0.5.9.dev1-64748b?style=flat-square" alt="Eyot version 0.5.9.dev1"></a>
     <a href="https://github.com/Cyame/eyot.ai/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1f2937?style=flat-square" alt="Apache 2.0 license"></a>
     <img src="https://img.shields.io/badge/python-3.12-3776ab?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/react-19-149eca?style=flat-square&logo=react&logoColor=white" alt="React 19">
     <img src="https://img.shields.io/badge/runtime-Kubernetes-326ce5?style=flat-square&logo=kubernetes&logoColor=white" alt="Kubernetes runtime">
   </p>
-  <p>
-    <a href="#get-started">Get started</a>
-    ·
-    <a href="#features">Features</a>
-    ·
-    <a href="#deploy-to-orbstack">Deploy</a>
-    ·
-    <a href="#development">Development</a>
-  </p>
 </div>
 
-Eyot is the control plane between a human operator and a working population of
-agents. It gives an agent a persistent identity, a bounded workspace, explicit
-neighbors, durable memory, and a real runtime you can inspect or restart.
+## A note from the maintainer
+
+I stopped maintaining Eyot on December 18, 2026. I’m keeping the code and
+documentation here for reference under the [Apache 2.0 license](LICENSE).
+I no longer plan to publish releases, bug fixes, or security updates.
+
+I started Eyot to explore how people could organize a team of agents, see
+who was working with whom, and step in when a decision needed a person.
+Later, I became especially interested in what happens when teammates bring
+the agents they already use, each with their own tools, memory, and permissions.
+
+Other projects have since brought much of that vision to life. As a solo
+maintainer, I’ve decided to leave Eyot here instead of duplicating their work.
+
+## Acknowledgments
+
+My thanks to the teams behind these projects. If you came to Eyot looking
+for a particular way to work with agents, here’s where I’d start.
+
+| Goal | Projects |
+|---|---|
+| Organizing a team of agents and keeping people involved in decisions | [AgentScope AgentTeams](https://github.com/agentscope-ai/AgentTeams) and [Paperclip](https://docs.paperclip.ing/guides/welcome/key-concepts/) |
+| Bringing independently owned agents into a shared workspace | [S.space](https://s.space/docs/rooms), [OpenAgents](https://openagents.org/workspace), and [Commonly](https://github.com/Team-Commonly/commonly) |
+| Passing tasks between teammates and their local coding agents | [Multica](https://multica.ai/docs/workflows) |
+| Giving owners control over when others can call their agents | [Agent Room](https://docs.tryagentroom.com/concepts/cross-owner/) |
+| Connecting agents across devices and limiting which services they can use | [Google Agent Mesh](https://github.com/google/agentmesh) |
+| Managing agent policies on developer machines and tracking agents across an organization | [Even](https://even.dev/enterprise) and [Microsoft Agent 365](https://learn.microsoft.com/en-us/microsoft-agent-365/admin/agent-registry-overview) |
+
+The [DotSpace paper](https://arxiv.org/abs/2610.40674) describes how people
+and their personal agents worked together in a real deployment.
+
+## About Eyot
+
+The rest of this README describes the last development version, `0.5.9.dev1`.
+The setup instructions and linked plans are preserved as historical documentation.
 
 The name comes from an eyot, a small island in a river. E·Y·O·T stands for
 Entity, Yoke, Organization, and Topology.
 
-It is not a chat window with a larger prompt. The basic loop is:
+Eyot modeled the lifecycle of an agent in four steps.
 
 ```text
 choose a role  ->  shape an identity  ->  run an instance  ->  keep the lesson
@@ -52,7 +75,7 @@ choose a role  ->  shape an identity  ->  run an instance  ->  keep the lesson
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>Real runtime, not a fake status badge</h3>
+      <h3>Runtime controls</h3>
       <p>Each Instance can run in its own pod through <code>eyot-instance-host</code>, a Tunnel WebSocket, and a pi RPC bridge. Pause, resume, interrupt, restart, and snapshot are control-plane operations.</p>
     </td>
     <td width="50%" valign="top">
@@ -72,29 +95,15 @@ choose a role  ->  shape an identity  ->  run an instance  ->  keep the lesson
   </tr>
 </table>
 
-## What is here now
+## Implementation status at the end of maintenance
 
-Eyot is pre-1.0. The current application version is `0.5.9.dev1`.
+The [capability matrix](docs/capabilities.md) records what shipped and how it
+was tested. The [collaboration tests](docs/audits/2026-10-27-collaboration-hardening.md)
+covered participant outcomes, scheduling, handoffs, and recovery.
 
-Collaboration hardening is accepted: real participant outcomes, durable schedules,
-peer handoffs, and safe execution recovery. See the [acceptance record](docs/audits/2026-10-27-collaboration-hardening.md).
-
-| Surface | Current state |
-|---|---|
-| Auth, Organizations, Namespaces, and permission atoms | Shipped |
-| BaseClass, Entity, Instance lifecycle | Shipped |
-| Workspace topology, Membership, Passage, and Composer | Shipped |
-| CentralHub, Fornix, Vault, knowledge, and scheduled work | Shipped |
-| Provider configuration and model catalog | Shipped |
-| Harness controls, event stream, deployment records, and Tunnel | Shipped |
-| Learning write-back and capability market | Shipped |
-| Portal visual refresh, themes, avatars, density, and empty states | Shipped in `0.5.3` (G7 accepted 2026-08-25) |
-| Session-engine v2 multimodal protocol, Voice, and external channels | Later |
-| Composer multimodal + rich text | Near-term after hub / gene / collab are stable |
-
-The project is deliberately narrower than a general agent platform. After the
-0.5.3 visual wave, the current program is hardening shipped surfaces (hub,
-gene, collaboration) so they behave as designed.
+Eyot ran agents through its own pi-based Instance Host. Connecting an existing
+personal agent was a [design proposal](docs/design.zh.md#104-远期外接后裔)
+that never shipped.
 
 ## How it fits together
 
@@ -177,7 +186,7 @@ separate `eyot_test_*` databases and never touch `eyot_dev`.
 
 ## Deploy to OrbStack
 
-The live inspection environment is an OrbStack Kubernetes cluster. The deploy
+Eyot used an OrbStack Kubernetes cluster for testing. The deploy
 script updates the existing `eyot` namespace in place, runs Alembic against the
 cluster database, performs a health check, and leaves the namespace running.
 
@@ -287,7 +296,7 @@ eyot/
 - [中文术语](docs/terminology.zh.md)
 - [中文产品设计](docs/design.zh.md)
 - [中文架构](docs/architecture.zh.md)
-- [System roadmap](docs/roadmap.md)
+- [Historical roadmap](docs/roadmap.md)
 - [API architecture](docs/api-architecture.md)
 - [Backend development notes](eyot-backend/README.md)
 - [Instance Host environment and protocol](eyot-instance-host/README.md)
